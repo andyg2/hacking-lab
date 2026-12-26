@@ -653,7 +653,8 @@ theme_files() {  # sets THEME to a folder with theme/ and wallpapers/: this repo
   THEME=$STATE/repo; mkdir -p "$THEME"
   [ -z "$(find "$THEME/.done" -mmin -60 2>/dev/null)" ] || return 0
   local t; t=$(mktemp)
-  if curl -fsSL --retry 3 -o "$t" https://github.com/haccer/hacking-lab/archive/refs/heads/main.tar.gz &&
+  # wget, because a new Ubuntu doesn't have curl yet when this runs
+  if wget -q --tries=3 -O "$t" https://github.com/haccer/hacking-lab/archive/refs/heads/main.tar.gz &&
      tar -xzf "$t" -C "$THEME" --strip-components=1 --wildcards '*/theme' '*/wallpapers/dot-field.jpg'; then touch "$THEME/.done"; fi
   rm -f "$t"; [ -e "$THEME/.done" ]
 }
