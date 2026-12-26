@@ -57,7 +57,7 @@ Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM 
 
 ## Install the tools
 
-You don't have to install all of this by hand. [setup.sh](setup.sh) installs the tools on this list, on Intel, AMD and ARM64, and checks that they start. You add the Burp and browser extensions yourself, and anything that needs its own public server.
+You don't have to install all of this by hand. [setup.sh](setup.sh) installs the tools on this list, on Intel, AMD and ARM64, and checks that they start. You add the Burp and browser extensions yourself, along with everything in the [AI](#ai) section and anything that needs its own public server.
 
 There are two ways to set it up:
 
@@ -174,7 +174,7 @@ It comes with the first of these [wallpapers](wallpapers). They're all 4K. The i
 ### Testing
 
 - [Burp Suite](https://portswigger.net/burp/communitydownload) - Reads, changes and replays web requests. Learn this one first.
-- [HUNT](https://github.com/bugcrowd/HUNT) - A Burp extension that points out parameters worth testing.
+- [HUNT](https://github.com/bugcrowd/HUNT) - A Burp extension that points out parameters worth testing. That part needs Burp Pro; the free Burp only gets its testing checklists.
 - [HTTP Request Smuggler](https://github.com/PortSwigger/http-request-smuggler) - A Burp extension that finds and helps exploit request smuggling.
 - [CSPT](https://github.com/doyensec/CSPTBurpExtension) - A Burp extension for client-side path traversal.
 - [nuclei](https://github.com/projectdiscovery/nuclei) - Scans for known bugs using community templates.
@@ -273,6 +273,7 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 - [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp.
 - [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version.
+- [fourfold](https://github.com/defuse/fourfold) - Audits a codebase with Claude Code against one rule you set, then tries to disprove every bug it finds.
 - [promptfoo](https://github.com/promptfoo/promptfoo) - Tests chatbots and AI agents for prompt injection, jailbreaks and data leaks.
 - [Trail of Bits skills](https://github.com/trailofbits/skills) - Security review and audit skills for Claude Code.
 

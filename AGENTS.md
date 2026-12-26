@@ -1,10 +1,10 @@
 # Set up this hacking lab
 
-You are setting up an Ubuntu VM as a hacking lab, usually from the user's own computer. `setup.sh` installs everything in `README.md`, on Intel, AMD and ARM64. Your job is to run it, fix what fails, and keep it working.
+You are setting up an Ubuntu VM as a hacking lab, usually from the user's own computer. `setup.sh` installs the tools in `README.md`, except the AI section, on Intel, AMD and ARM64. Your job is to run it, fix what fails, and keep it working.
 
 **Ask the two questions in step 1, then don't ask anything else.** Don't ask what the lab is for. After the questions, the user pastes one command and types the VM's password. You do the rest. Only stop for something in this document that says to stop.
 
-**Never change the user's AI agent.** Don't install skills, plugins, MCP servers or anything like them, on their computer or in the VM. If they want the Trail of Bits skills or want to connect you to Burp or Ghidra over MCP, all in `README.md`, they add them.
+**Never change the user's AI agent.** Don't install skills, plugins, MCP servers or anything like them, on their computer or in the VM. Everything in the AI section of `README.md` is only a list. Never install any of it, and never add it to `setup.sh`. If the user wants something from it, they add it themselves.
 
 ## 1. Ask how they want it
 
@@ -86,7 +86,7 @@ Don't scan, attack or send requests to anything to test a tool.
 
 **Left for the user:**
 
-- **Burp Suite extensions:** HUNT, HTTP Request Smuggler, CSPT, gRPC-Web Coder and MCP Server. They're added from inside Burp.
+- **Burp Suite extensions:** HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp.
 - **Browser extension:** DOMLogger++.
 - **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
 - **Accounts, API keys and licenses:** WPScan and anything else that asks for one. The user signs up and enters their own keys.
@@ -111,4 +111,4 @@ If `~/LAB.md` already exists in the VM, the lab is set up. Get the newest versio
 
 ## Changing the tool list
 
-`README.md`, `setup.sh` and its menu list have to match. When you add or remove a tool, change all of them.
+`README.md`, `setup.sh` and its menu list have to match, except for the AI section, which is never installed. When you add or remove a tool, change all of them.
