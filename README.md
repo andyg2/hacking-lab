@@ -1,1 +1,225 @@
 # hacking-lab
+
+Turn a blank Ubuntu VM into a hacking lab for professional work and practice: penetration testing, security consulting, red teaming, bug bounty and Hack The Box.
+
+> **Learn to hack, and get paid for it.** The Xen Cyber Academy gives you a guide for every step and feedback on your work. [Get early access](https://xen.world/academy)
+
+A lot of people start with Kali Linux, and Kali is all right. But it comes with a lot you don't need. Setting up your own Ubuntu VM teaches you Linux, and you know what every tool in it is for.
+
+This list keeps to one main pick for each job.
+
+## Contents
+
+- [Build the VM](#build-the-vm)
+- [Everyday tools](#everyday-tools)
+- [Bug bounty and web](#bug-bounty-and-web)
+  - [Recon](#recon)
+  - [Content discovery and fuzzing](#content-discovery-and-fuzzing)
+  - [Testing](#testing)
+  - [Takeovers and supply chain](#takeovers-and-supply-chain)
+  - [DNS and callbacks](#dns-and-callbacks)
+  - [Specialist tools by OWASP category](#specialist-tools-by-owasp-category)
+  - [Specialist tools by technology](#specialist-tools-by-technology)
+- [Smart contracts (EVM)](#smart-contracts-evm)
+- [Hack The Box and OSCP](#hack-the-box-and-oscp)
+  - [Scanning and exploits](#scanning-and-exploits)
+  - [Privilege escalation](#privilege-escalation)
+  - [Password cracking](#password-cracking)
+  - [Pivoting](#pivoting)
+- [Active Directory and red team](#active-directory-and-red-team)
+- [Reversing and mobile](#reversing-and-mobile)
+- [AI](#ai)
+- [Wordlists and payloads](#wordlists-and-payloads)
+- [References](#references)
+- [Places to practice](#places-to-practice)
+- [Xen Cyber Academy](#xen-cyber-academy)
+
+## Build the VM
+
+1. Install a VM app: [VMware Fusion](https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion) on a Mac, or [VirtualBox](https://www.virtualbox.org/wiki/Downloads) on Windows.
+2. Install [Ubuntu 26.04 LTS](https://ubuntu.com/download/desktop) in it. On an Apple Silicon Mac, get the ARM64 version.
+3. Take a snapshot before you install anything else. If you break something, you go back to it.
+
+Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
+
+## Everyday tools
+
+- [Docker](https://docs.docker.com/engine/install/ubuntu/) - Runs tools and practice targets in containers.
+- [Go](https://go.dev/doc/install) - Many of the tools below are written in it.
+- [pipx](https://pipx.pypa.io) - Installs each Python tool in its own space, so they don't break each other.
+- [tmux](https://github.com/tmux/tmux) - Many terminals in one window, and they keep running if you disconnect.
+- [jq](https://jqlang.org) - Reads and filters JSON.
+- [dig](https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility) - Looks up DNS records. Part of BIND.
+- [OpenVPN](https://openvpn.net/community-docs/) - Connects you to Hack The Box and other labs.
+- [CyberChef](https://gchq.github.io/CyberChef/) - Encodes, decodes and converts almost anything, in your browser.
+
+## Bug bounty and web
+
+### Recon
+
+- [subfinder](https://github.com/projectdiscovery/subfinder) - Finds subdomains from public sources.
+- [httpx](https://github.com/projectdiscovery/httpx) - Checks which hosts are live and what they run.
+- [katana](https://github.com/projectdiscovery/katana) - Crawls a site to map its pages and endpoints.
+- [hakoriginfinder](https://github.com/hakluke/hakoriginfinder) - Finds the real server behind a WAF or proxy, from a list of IP addresses.
+- [bbscope](https://github.com/sw33tLie/bbscope) - Pulls program scopes from HackerOne, Bugcrowd, Intigriti, YesWeHack and Immunefi.
+- [Gungnir](https://github.com/g0ldencybersec/gungnir) - Watches new SSL certificates, so you see new subdomains as they appear.
+- [csprecon](https://github.com/edoardottt/csprecon) - Finds related domains from a site's Content Security Policy.
+
+### Content discovery and fuzzing
+
+- [dirsearch](https://github.com/maurosoria/dirsearch) - Finds hidden files and folders.
+- [ffuf](https://github.com/ffuf/ffuf) - Fuzzes parameters, virtual hosts and anything else in a request.
+- [REcollapse](https://github.com/0xacb/recollapse) - Generates odd characters that slip past input filters and WAFs. Use them in ffuf or Burp.
+
+### Testing
+
+- [Burp Suite](https://portswigger.net/burp/communitydownload) - Reads, changes and replays web requests. Learn this one first.
+- [HUNT](https://github.com/bugcrowd/HUNT) - A Burp extension that points out parameters worth testing.
+- [HTTP Request Smuggler](https://github.com/PortSwigger/http-request-smuggler) - A Burp extension that finds and helps exploit request smuggling.
+- [CSPT](https://github.com/doyensec/CSPTBurpExtension) - A Burp extension for client-side path traversal.
+- [nowafpls](https://github.com/assetnote/nowafpls) - A Burp extension that gets past WAFs by padding requests with junk data.
+- [FrogPost](https://github.com/thisis0xczar/FrogPost) - A Chrome extension that tests `postMessage` for bugs.
+- [nuclei](https://github.com/projectdiscovery/nuclei) - Scans for known bugs using community templates.
+- [Misconfig Mapper](https://github.com/intigriti/misconfig-mapper) - Checks the third-party services a company uses for common misconfigurations.
+- [sqlmap](https://github.com/sqlmapproject/sqlmap) - Finds and exploits SQL injection. Not allowed in the OSCP exam.
+- [git-dumper](https://github.com/arthaud/git-dumper) - Downloads the source code from an exposed `.git` folder.
+- [Sourcemapper](https://github.com/denandz/sourcemapper) - Rebuilds a site's original JavaScript files from an exposed source map.
+- [TruffleHog](https://github.com/trufflesecurity/trufflehog) - Finds leaked keys and passwords in code, and checks if they still work.
+- [Force Push Scanner](https://github.com/trufflesecurity/force-push-scanner) - Finds secrets in GitHub commits people thought they erased.
+- [Malicious PDF](https://github.com/jonaslejon/malicious-pdf) - Makes test PDFs for upload forms, PDF converters and viewers.
+
+### Takeovers and supply chain
+
+- [subjack](https://github.com/haccer/subjack) - Finds subdomains that can be taken over. Made by [haccer](https://github.com/haccer).
+- [supplyshark](https://github.com/haccer/supplyshark) - Finds unclaimed package names, npm scopes and domains that public code depends on. Made by [haccer](https://github.com/haccer).
+
+### DNS and callbacks
+
+- [interactsh](https://github.com/projectdiscovery/interactsh) - Catches DNS and HTTP callbacks, for finding blind bugs like SSRF and XXE. Works straight away on public servers.
+- [surf](https://github.com/assetnote/surf) - Filters a list of hosts down to the ones worth targeting through an SSRF.
+- [OOB-Server](https://github.com/JuxhinDB/OOB-Server) - Sets up your own BIND server to catch DNS callbacks. Needs a domain and a separate server.
+
+### Specialist tools by OWASP category
+
+Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 10:2025](https://owasp.org/Top10/2025/). A09 is about logging, which you can rarely test from the outside, so it has no pick.
+
+- [SSRFmap](https://github.com/swisskyrepo/SSRFmap) - **A01 Broken Access Control.** Tests and exploits SSRF from a saved Burp request.
+- [sj](https://github.com/BishopFox/sj) - **A02 Security Misconfiguration.** Takes an exposed Swagger file and checks each endpoint for weak authentication.
+- [Gato-X](https://github.com/AdnaneKhan/gato-x) - **A03 Software Supply Chain Failures.** Finds GitHub Actions workflows that can be exploited.
+- [badsecrets](https://github.com/blacklanternsecurity/badsecrets) - **A04 Cryptographic Failures.** Checks if cookies and tokens were signed with a known or weak secret.
+- [ezXSS](https://github.com/ssl/ezXSS) - **A05 Injection.** Catches blind XSS and alerts you when a payload fires. Needs a public server.
+- [DOMLogger++](https://github.com/kevin-mizu/domloggerpp) - **A05 Injection.** A browser extension for tracking down DOM XSS.
+- [pphack](https://github.com/edoardottt/pphack) - **A05 Injection.** Scans for client-side prototype pollution.
+- [H2SpaceX](https://github.com/nxenon/h2spacex) - **A06 Insecure Design.** A Python library for race conditions, using the single-packet attack.
+- [Reset Tolkien](https://github.com/AethliosIK/reset-tolkien) - **A07 Authentication Failures.** Finds password reset tokens that are based on the time.
+- [PHPGGC](https://github.com/ambionics/phpggc) - **A08 Software or Data Integrity Failures.** Builds PHP deserialization payloads for common frameworks.
+- [Schemathesis](https://github.com/schemathesis/schemathesis) - **A10 Mishandling of Exceptional Conditions.** Sends odd inputs to an API to find crashes and skipped validation.
+
+### Specialist tools by technology
+
+- [Clairvoyance](https://github.com/nikitastupin/clairvoyance) - **GraphQL.** Recovers the schema when introspection is turned off.
+- [gRPC-Web Coder](https://github.com/nxenon/grpc-pentest-suite) - **gRPC-Web.** A Burp extension that makes the traffic readable without the `.proto` files.
+- [aura-inspector](https://github.com/google/aura-inspector) - **Salesforce.** Finds exposed records in Experience Cloud sites.
+- [WPScan](https://github.com/wpscanteam/wpscan) - **WordPress.** Finds vulnerable plugins, themes and versions. Needs a free API token for the vulnerability data.
+
+## Smart contracts (EVM)
+
+- [Foundry](https://github.com/foundry-rs/foundry) - Builds, tests and forks contracts. Use it to write proofs of concept.
+- [Slither](https://github.com/crytic/slither) - Checks Solidity and Vyper code for known problems.
+- [heimdall-rs](https://github.com/Jon-Becker/heimdall-rs) - Decompiles contracts that have no published source.
+- [EVMole](https://github.com/cdump/evmole) - Pulls functions and storage layout from contracts that have no published source.
+- [DeFiHackLabs](https://github.com/SunWeb3Sec/DeFiHackLabs) - Real DeFi hacks, rebuilt in Foundry so you can run and study them.
+
+## Hack The Box and OSCP
+
+### Scanning and exploits
+
+- [Nmap](https://nmap.org) - Finds open ports and what's running on them.
+- [searchsploit](https://www.exploit-db.com/searchsploit) - Searches Exploit-DB from your terminal.
+- [Metasploit](https://github.com/rapid7/metasploit-framework) - Exploits, payloads and listeners. On the OSCP, you can use its modules on one target only.
+
+### Privilege escalation
+
+- [linPEAS and winPEAS](https://github.com/peass-ng/PEASS-ng) - Search Linux and Windows for ways to get root or admin.
+- [pspy](https://github.com/DominicBreuker/pspy) - Watches Linux processes and scheduled jobs without needing root.
+
+### Password cracking
+
+- [hashcat](https://hashcat.net/hashcat/) - Cracks hashes fast, using your graphics card.
+- [John the Ripper](https://github.com/openwall/john) - Cracks hashes, and pulls them out of zip files, SSH keys and more.
+
+### Pivoting
+
+- [ligolo-ng](https://github.com/nicocha30/ligolo-ng) - Reaches networks behind a machine you've compromised, like a VPN.
+
+## Active Directory and red team
+
+- [Impacket](https://github.com/fortra/impacket) - Python scripts for working with Windows protocols.
+- [NetExec](https://github.com/Pennyw0rth/NetExec) - Tests credentials and lists shares across many hosts. It replaced CrackMapExec.
+- [BloodHound CE](https://github.com/SpecterOps/BloodHound) - Draws the paths from the user you have to Domain Admin.
+- [MSSQLHound](https://github.com/SpecterOps/MSSQLHound) - Adds SQL Server attack paths to BloodHound.
+- [Evil-WinRM](https://github.com/Hackplayers/evil-winrm) - Gives you a Windows shell when you have a password or hash.
+- [Certipy](https://github.com/ly4k/Certipy) - Finds and abuses weak certificate services (AD CS).
+- [Responder](https://github.com/lgandx/Responder) - Captures hashes from Windows name lookups on the network.
+- [adidnsdump](https://github.com/dirkjanm/adidnsdump) - Lists the internal DNS records, using any domain account.
+
+## Reversing and mobile
+
+- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) - Turns compiled programs back into readable code.
+- [pwndbg](https://github.com/pwndbg/pwndbg) - Makes GDB far easier to read for exploit work.
+- [pwninit](https://github.com/io12/pwninit) - Sets up a binary exploit challenge in one command.
+- [ILSpy](https://github.com/icsharpcode/ILSpy) - Turns .NET programs back into readable code.
+- [Vineflower](https://github.com/Vineflower/vineflower) - Turns modern Java programs back into readable code.
+- [jadx](https://github.com/skylot/jadx) - Turns Android apps back into Java.
+- [hermes-dec](https://github.com/P1sec/hermes-dec) - Decompiles React Native apps built with Hermes, where jadx can't read the main code.
+- [Blutter](https://github.com/worawit/blutter) - Reverses Flutter apps. Android arm64 only.
+- [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) - Scans Android and iOS apps and reports what it finds.
+- [Frida](https://github.com/frida/frida) - Changes how an app behaves while it runs.
+- [Objection](https://github.com/sensepost/objection) - Explores and tests mobile apps from your terminal, built on Frida.
+
+## AI
+
+- [Trail of Bits skills](https://github.com/trailofbits/skills) - Security review and audit skills for Claude Code.
+
+## Wordlists and payloads
+
+- [SecLists](https://github.com/danielmiessler/SecLists) - Wordlists for paths, usernames, passwords and more.
+- [Assetnote wordlists](https://github.com/assetnote/wordlists) - Web wordlists for dirsearch and ffuf.
+- [PayloadsAllTheThings](https://github.com/swisskyrepo/PayloadsAllTheThings) - Payloads and bypasses for every web bug class.
+
+## References
+
+- [HackTricks](https://github.com/HackTricks-wiki/hacktricks) - Techniques for almost any service you'll run into.
+- [InternalAllTheThings](https://github.com/swisskyrepo/InternalAllTheThings) - Active Directory and internal network cheat sheets.
+- [GTFOBins](https://gtfobins.org) - Linux programs you can use to escalate privileges.
+- [LOLBAS](https://lolbas-project.github.io) - The same idea, for Windows.
+- [can-i-take-over-xyz](https://github.com/EdOverflow/can-i-take-over-xyz) - Which services are open to subdomain takeover.
+- [bounty-targets-data](https://github.com/arkadiyt/bounty-targets-data) - Bug bounty scopes from the big platforms, updated hourly.
+
+## Places to practice
+
+**Web**
+
+- [PortSwigger Web Security Academy](https://portswigger.net/web-security) - Free lessons and labs from the makers of Burp.
+- [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) - A broken web store you run in your own lab.
+
+**Machines**
+
+- [Hack The Box](https://www.hackthebox.com) - Machines to break into, from easy to very hard.
+- [TryHackMe](https://tryhackme.com) - Guided rooms, good for starting out.
+- [OverTheWire: Bandit](https://overthewire.org/wargames/bandit/) - Learn the Linux command line by playing a game.
+
+**Active Directory**
+
+- [GOAD](https://github.com/Orange-Cyberdefense/GOAD) - A vulnerable Active Directory network you build yourself.
+
+**Smart contracts**
+
+- [Ethernaut](https://ethernaut.openzeppelin.com) - Hack one contract per level.
+- [Damn Vulnerable DeFi](https://www.damnvulnerabledefi.xyz) - Harder challenges based on DeFi.
+
+## Xen Cyber Academy
+
+This list gives you the tools. The [Xen Cyber Academy](https://xen.world/academy) shows you what to learn, where to learn it and how to practice it, in order, until you're finding real bugs on real targets. You get feedback on your work the whole way.
+
+**[Get early access](https://xen.world/academy)**
