@@ -49,7 +49,7 @@ Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM 
 
 ## Install the tools with an AI agent
 
-You don't have to install all of this by hand. [AGENTS.md](AGENTS.md) tells an AI agent how to set up the lab for you. It asks what you want the lab for, installs the tools that fit, and checks that each one runs.
+You don't have to install all of this by hand. [AGENTS.md](AGENTS.md) tells an AI agent how to set up the lab for you. It asks what you want the lab for, installs the tools that fit, and checks that each one runs. It also sorts them into an Applications menu by category, like Kali does, so you can find a tool without knowing its name.
 
 These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
 
@@ -114,8 +114,8 @@ When it's done, you get a `LAB.md` file in your home folder that lists what was 
 
 ### Takeovers and supply chain
 
-- [subjack](https://github.com/haccer/subjack) - Finds subdomains that can be taken over. Made by [haccer](https://github.com/haccer).
-- [supplyshark](https://github.com/haccer/supplyshark) - Finds unclaimed package names, npm scopes and domains that public code depends on. Made by [haccer](https://github.com/haccer).
+- [subjack](https://github.com/haccer/subjack) - Finds subdomains that can be taken over.
+- [supplyshark](https://github.com/haccer/supplyshark) - Finds unclaimed package names, npm scopes and domains that public code depends on.
 
 ### DNS and callbacks
 

@@ -57,17 +57,58 @@ List them at the end with their links:
 - **Accounts, API keys and licenses:** WPScan and anything else that asks for one. The user signs up and enters their own keys.
 - **References and Places to practice:** these are websites and practice labs. Offer to set up Juice Shop in Docker, reachable only from the VM.
 
-## 6. Check it works
+## 6. Make the tools easy to find
+
+Kali sorts its tools into a menu, so people can find one without knowing its name. Do the same here. If there's no desktop, skip this step. These steps are for GNOME, Ubuntu's normal desktop. On another desktop, get the same result its own way.
+
+**Categories.** Use these, in this order, and leave out any that would be empty:
+
+`01 Recon`, `02 Web`, `03 Exploitation`, `04 Privilege Escalation`, `05 Passwords`, `06 Active Directory`, `07 Pivoting`, `08 Reversing`, `09 Mobile`, `10 Smart Contracts`, `11 Wordlists and Notes`
+
+**The top bar menu.** Install Ubuntu's `gnome-shell-extension-apps-menu` package (add it to `~/lab-sudo.sh`) and turn on `apps-menu@gnome-shell-extensions.gcampax.github.com`. It adds an Applications menu, sorted by category. It may only appear after the user logs out and back in.
+
+**The entries.** Everything goes in the user's home folder:
+
+- One `.desktop` file for each tool in `~/.local/share/applications/`, named `lab-<tool>.desktop`. Set `Name` to the tool's name, `Comment` to its line in `README.md`, `Categories` to its category, such as `X-HackingLab-Recon;`, and a fitting icon that's already on the system.
+- If a tool with its own window already has a menu entry, don't make a second one. Add the existing file to the category with `<Filename>`.
+- Command line tools use `Terminal=true` and open through a small script, `~/.local/bin/lab-open`. It shows the tool's name and help text, then leaves the user at a normal prompt so they can run it. Use full paths in `Exec`. An entry must never start a scan or an attack.
+- Wordlists and downloaded files, such as linPEAS, open their folder.
+- One `.directory` file for each category in `~/.local/share/desktop-directories/`, with its name and icon.
+- `~/.config/menus/applications-merged/hacking-lab.menu`, with one inner `<Menu>` for each category:
+
+  ```xml
+  <!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+   "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+  <Menu>
+    <Name>Applications</Name>
+    <Menu>
+      <Name>01 Recon</Name>
+      <Directory>lab-recon.directory</Directory>
+      <Include>
+        <Category>X-HackingLab-Recon</Category>
+      </Include>
+    </Menu>
+  </Menu>
+  ```
+
+**The app grid.** Make a folder for each category with `gsettings` (`org.gnome.desktop.app-folders`), so the new entries don't fill the grid. Add to the folders that are already there. Don't replace them.
+
+**The dock.** Offer to pin the terminal, the browser and Burp Suite. Keep what's already pinned.
+
+## 7. Check it works
 
 - Run each tool's version or help command. An installed tool that doesn't start counts as failed.
 - Don't scan, attack or send requests to anything to test a tool.
 - Open a new shell and check that the commands are still found.
+- Run `desktop-file-validate` on the new menu entries. Open one from each category, or ask the user to, and check that it shows the help text and leaves a working prompt.
+- Every tool you installed should be in the menu once.
 
-## 7. Finish
+## 8. Finish
 
 Write `~/LAB.md` with:
 
 - each tool, its version, where it is and how to update it
+- how the menu is set up, and how to remove it
 - what failed, with the error and what to try next
 - what's left for the user to do
 
@@ -75,4 +116,4 @@ Then give a short summary, and suggest a second snapshot named "lab ready".
 
 ## Updating the lab
 
-If `~/LAB.md` already exists, ask if they want to update, add tools or fix something. Suggest a snapshot first, change only what they asked for, check it again as in step 6, and update `~/LAB.md`.
+If `~/LAB.md` already exists, ask if they want to update, add tools or fix something. Suggest a snapshot first, change only what they asked for, check it again as in step 7, update the menu, and update `~/LAB.md`.
