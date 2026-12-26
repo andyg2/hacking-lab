@@ -8,19 +8,17 @@ You are setting up an Ubuntu VM as a hacking lab, usually from the user's own co
 
 ## 1. Ask how they want it
 
-Ask both questions at once, as multiple choice. Use your multiple choice question tool if you have one. If the user already told you the answer, don't ask that question. If they don't mind, use a fresh lab with no packs.
+Ask both questions at once, as multiple choice. Use your multiple choice question tool if you have one. If the user already told you the answer, don't ask that question. If they don't mind, use a fresh lab with all of it.
 
 **How should I set it up?** Pick one.
 
 - **Fresh lab** (recommended for a new VM): every tool, plus a menu sorted by category, zsh, a wallpaper and a dark theme. It also removes Ubuntu's office, mail, media and game apps.
 - **Tools only:** every tool, and nothing else changes. Their menus, shell, wallpaper, theme and apps stay as they are.
 
-**Which extra software do you want?** Pick any, or none.
+**Do you want the extra software too?** Pick one.
 
-- **Notes:** Obsidian for notes and reports, and KeePassXC for passwords.
-- **Code:** VS Code, for reading source code and writing tools.
-- **Network:** FreeRDP, smbclient, ProxyChains and socat.
-- **Terminal:** fzf, ripgrep, rlwrap and ExifTool. With tools only, this also makes zsh their default shell.
+- **All of it** (recommended with a fresh lab): Obsidian and KeePassXC for notes and passwords, VS Code for code, FreeRDP, smbclient, ProxyChains and socat for networks, and fzf, ripgrep, rlwrap and ExifTool for the terminal. With tools only, this also makes zsh their default shell.
+- **None:** only the lab's own tools.
 
 Their answers become options for `setup.sh`:
 
@@ -28,9 +26,10 @@ Their answers become options for `setup.sh`:
 | --- | --- |
 | Fresh lab | `--fresh` |
 | Tools only | `--tools` |
-| Extra software | `--with notes,code,network,terminal`, with only the ones they picked. Leave it out for none. |
+| All of it | `--with all` |
+| None | Leave `--with` out |
 
-They can also name single tools, like `--with obsidian,socat`. The script remembers the choices, so don't ask again when you update.
+Don't offer them one by one. If they ask for only some, `--with` also takes packs (`notes`, `code`, `network`, `terminal`) and single tools, like `--with notes,socat`. The script remembers the choices, so don't ask again when you update.
 
 ## 2. Run the script
 
@@ -51,10 +50,10 @@ They can also name single tools, like `--with obsidian,socat`. The script rememb
      IdentitiesOnly yes
    ```
 
-4. Give the user one command to paste into their own terminal, from this folder. It lets you in, copies the script over and runs it. Put their options at the end. This example is a fresh lab with two packs:
+4. Give the user one command to paste into their own terminal, from this folder. It lets you in, copies the script over and runs it. Put their options at the end. This example is a fresh lab with all the extra software:
 
    ```bash
-   ssh-copy-id -i ~/.ssh/hacking-lab.pub <name>@<address> && scp setup.sh hacking-lab: && ssh -t hacking-lab 'bash ~/setup.sh --fresh --with notes,network'
+   ssh-copy-id -i ~/.ssh/hacking-lab.pub <name>@<address> && scp setup.sh hacking-lab: && ssh -t hacking-lab 'bash ~/setup.sh --fresh --with all'
    ```
 
    Windows has no `ssh-copy-id`, so write a version that works in PowerShell. Tell the user:

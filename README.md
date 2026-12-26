@@ -73,7 +73,7 @@ You can add any of these packs to either one:
 
 ### With an AI agent
 
-[AGENTS.md](AGENTS.md) tells an AI agent how to run the script for you and fix anything that breaks. It asks you which setup and which packs you want, and does the rest.
+[AGENTS.md](AGENTS.md) tells an AI agent how to run the script for you and fix anything that breaks. It asks which setup you want and whether to add the extra software, and does the rest.
 
 The agent runs on your own computer and sets up the VM from there, so you don't have to sign in to anything inside the VM. These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
 
