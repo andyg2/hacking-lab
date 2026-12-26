@@ -117,6 +117,22 @@ E
   apparmor_parser -r $f && [ -s $f ]
 }
 
+firefox_home() {   # Firefox opens on the lab's page, with no welcome screens. The homepage can still be changed in its settings.
+  local home f=/etc/firefox/policies/policies.json
+  home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6); [ -n "$home" ] || return 1
+  if [ -e $f ] && ! grep -q '/tools/home.html"' $f; then echo "Firefox already has its own policies, so they're left alone."; return 0; fi
+  mkdir -p ${f%/*}
+  # Without DisableTelemetry, Firefox opens its privacy notice in a second tab
+  cat > $f <<E
+{ "policies": {
+  "Homepage": { "URL": "file://$home/tools/home.html", "Locked": false, "StartPage": "homepage" },
+  "OverrideFirstRunPage": "", "OverridePostUpdatePage": "", "DontCheckDefaultBrowser": true, "DisableTelemetry": true,
+  "UserMessaging": { "SkipOnboarding": true, "WhatsNew": false, "ExtensionRecommendations": false, "FeatureRecommendations": false, "MoreFromMozilla": false }
+} }
+E
+  sync $f; [ -s $f ]
+}
+
 system_part() {
   [ "$(id -u)" = 0 ] || { echo "Run: sudo bash setup.sh --system"; exit 1; }
   mkdir -p $SYS; : > $SYS/status; chmod 755 $SYS; rm -f $APT_DONE
@@ -146,7 +162,7 @@ system_part() {
     bind9-dnsutils openvpn pipx python3-venv python3-dev python3-pip build-essential pkg-config
     cmake ninja-build cargo rustc libssl-dev zlib1g-dev libgmp-dev libpcap-dev libbz2-dev libffi-dev
     libkrb5-dev libreadline-dev libyaml-dev libcurl4-openssl-dev libicu-dev libcapstone-dev
-    python3-pyelftools python3-requests openjdk-25-jdk php-cli ruby ruby-dev nmap hashcat
+    python3-pyelftools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap hashcat
     pocl-opencl-icd krb5-user adb $helper"
   $apt update
   # All at once is fast. If one package is missing, fall back to one at a time.
@@ -180,6 +196,8 @@ system_part() {
   if burp_browser; then echo "OK burp-browser"; else echo "FAILED burp-browser"; fi >> $SYS/status
 
   if [ "$MODE" = fresh ]; then
+    say "Firefox's homepage"
+    if firefox_home; then echo "OK firefox-home"; else echo "FAILED firefox-home"; fi >> $SYS/status
     say "Removing apps you don't need here"
     remove_bloat; echo "OK remove-bloat" >> $SYS/status
   fi
@@ -396,6 +414,23 @@ john() {   # Ubuntu's package isn't the jumbo version, which has the *2john tool
   ./configure; make -s clean; make -sj"$(nproc)"
   launcher john "exec '$TOOLS/john/run/john' \"\$@\""; echo "$v" > "$STATE/versions/john"
 }
+firepwn() {   # a web page that has to be built first. Node is only here for that, and goes away again.
+  local d=$TOOLS/firepwn t v sha file a=x64; [ $GOARCH = arm64 ] && a=arm64
+  v=$(git ls-remote https://github.com/0xbigshaq/firepwn-tool HEAD | cut -f1); [ -n "$v" ]
+  if [ -e "$d/index.html" ] && [ "$(cat "$STATE/versions/firepwn" 2>/dev/null)" = "$v" ]; then return 0; fi
+  t=$(mktemp -d "$STATE/tmp/firepwn.XXXX"); cd "$t"
+  read -r sha file < <(wget -qO- https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt | grep "linux-$a\.tar\.xz$")
+  wget -nv --tries=3 "https://nodejs.org/dist/latest-v24.x/$file"; echo "$sha  $file" | sha256sum -c --quiet
+  mkdir node; tar -xf "$file" -C node --strip-components=1
+  git clone -q --depth 1 https://github.com/0xbigshaq/firepwn-tool src; cd src
+  sed -i "s/^const nextConfig = {/&\n  output: 'export',/" next.config.mjs       # plain files, so it runs without Node
+  export HOME=$t PATH=$t/node/bin:$PATH NEXT_TELEMETRY_DISABLED=1
+  npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund     # not "npm ci": its lock file leaves out ARM64
+  npx --no-install next build
+  [ -e out/index.html ]; rm -rf "${d:?}"; mv out "$d"; cd "$TOOLS"; rm -rf "$t"
+  launcher firepwn "echo 'Open http://localhost:3001. Press Ctrl+C to stop it.'; exec python3 -I -m http.server 3001 --bind 127.0.0.1 -d '$d' > /dev/null 2>&1"
+  echo "$v" > "$STATE/versions/firepwn"
+}
 h2spacex()  { mkdir -p "$TOOLS/h2spacex"; python3 -m venv "$TOOLS/h2spacex/.venv"; "$TOOLS/h2spacex/.venv/bin/pip" install -q -U h2spacex; }
 responder() {
   venv_tool responder lgandx/Responder Responder.py
@@ -450,6 +485,9 @@ E
   for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
     [ ! -e "$rc" ] || grep -q '# hacking-lab' "$rc" || printf '\n# hacking-lab\n%s\n' "$line" >> "$rc"
   done
+  # Some of its payloads can't be built on a newer Java, so this one tool uses Java 8
+  launcher ysoserial 'for j in /usr/lib/jvm/java-8-openjdk-*/jre/bin/java; do [ -x "$j" ] && exec "$j" -jar "$HOME/tools/ysoserial/ysoserial-all.jar" "$@"; done
+echo "ysoserial needs Java 8: sudo apt install openjdk-8-jre-headless" >&2; exit 127'
   launcher juice-shop "echo 'Open http://127.0.0.1:3000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm --init --name juice-shop -p 127.0.0.1:3000:3000 bkimminich/juice-shop"
   launcher bloodhound "c='sudo docker compose -f /opt/bloodhound/docker-compose.yml'
 if [ \"\$1\" = stop ]; then exec \$c stop; fi
@@ -464,7 +502,7 @@ user_part() {
   rm -rf "$STATE"/tmp/*; : > "$STATE/status"; echo "START $(date '+%F %T')" >> "$STATE/status"
   export PATH="$BIN:$HOME/.local/go/bin:$HOME/go/bin:$PATH"
   run shell-path shell_path
-  [ "$MODE" = tools ] || run look look set
+  [ "$MODE" = tools ] || { run look look set; run homepage home_page; }
 
   # Ready-made downloads. These don't need the Ubuntu packages, so they start right away.
   ( POOL=8
@@ -486,6 +524,7 @@ user_part() {
       bg $f release $f DominicBreuker/pspy "^$f$" raw "$TOOLS/pspy/$f"; done
     bg go        go_lang
     bg cyberchef release cyberchef gchq/CyberChef "\.zip$" cyberchef_
+    bg ysoserial release ysoserial frohoff/ysoserial "^ysoserial-all\.jar$" raw "$TOOLS/ysoserial/ysoserial-all.jar"
     bg jadx      release jadx skylot/jadx "^jadx-[0-9.]+\.zip$" jadx_
     bg ghidra    release ghidra NationalSecurityAgency/ghidra "^ghidra_.*\.zip$" ghidra_
     bg pwndbg    release pwndbg pwndbg/pwndbg "^pwndbg_[0-9.]+_$UARCH-portable" pwndbg_
@@ -537,7 +576,7 @@ E
     wait_for go
     for m in hakluke/hakoriginfinder denandz/sourcemapper assetnote/surf/cmd/surf; do
       run "${m##*/}" go install -p 3 "github.com/$m@latest"; done
-    run john john
+    run firepwn firepwn; run john john
     wait_for ghidra; run ghidra-native ghidra_native ) &
 
   wait $downloads
@@ -592,7 +631,9 @@ Web|SSRFmap|help ssrfmap -h|Tests and exploits SSRF from a saved Burp request.
 Web|pphack|help pphack -h|Scans for client-side prototype pollution.
 Web|Reset Tolkien|help reset-tolkien -h|Finds password reset tokens that are based on the time.
 Web|PHPGGC|help phpggc -h|Builds PHP deserialization payloads for common frameworks.
+Web|ysoserial|help ysoserial|Builds Java deserialization payloads for common libraries.
 Web|WPScan|help wpscan --help|Finds vulnerable WordPress plugins, themes and versions.
+Web|firepwn|run firepwn|Checks what a Firebase project lets you read, write and delete.
 Web|Juice Shop|run juice-shop|A broken web store you run in your own lab.
 Code and APIs|git-dumper|help git-dumper -h|Downloads the source code from an exposed .git folder.
 Code and APIs|Sourcemapper|help sourcemapper -h|Rebuilds a site's original JavaScript files from an exposed source map.
@@ -637,7 +678,7 @@ Smart Contracts|DeFiHackLabs|open ~/tools/DeFiHackLabs|Real DeFi hacks, rebuilt 
 Utilities|CyberChef|open ~/tools/cyberchef/CyberChef.html|Encodes, decodes and converts almost anything, in your browser.
 Utilities|tmux|run tmux|Many terminals in one window, and they keep running if you disconnect.
 E
-  # Only what was picked. The ones with their own window are under Ubuntu Apps.
+  # Only what was picked. The ones with their own window are under Everyday Apps, set in build_menu.
   want freerdp     && echo "Internal Networks|FreeRDP|help xfreerdp3 --help|Remote desktop into Windows machines."
   want smbclient   && echo "Internal Networks|smbclient|help smbclient --help|Browses Windows file shares."
   want proxychains && echo "Internal Networks|ProxyChains|help proxychains4 -h|Sends any tool through a proxy or a machine you've compromised."
@@ -650,14 +691,20 @@ E
 }
 
 theme_files() {  # sets THEME to a folder with theme/ and wallpapers/: this repo if it's here, else a fresh download
-  THEME=$(dirname "$SELF"); [ ! -d "$THEME/theme/icons" ] || [ ! -e "$THEME/wallpapers/dot-field.jpg" ] || return 0
+  THEME=$(dirname "$SELF"); [ ! -d "$THEME/theme/icons" ] || [ ! -e "$THEME/wallpapers/dot-field-dark.jpg" ] || [ ! -e "$THEME/theme/menu/extension.js" ] || return 0
   THEME=$STATE/repo; mkdir -p "$THEME"
-  [ -z "$(find "$THEME/.done" -mmin -60 2>/dev/null)" ] || return 0
+  [ -z "$(find "$THEME/.done" -mmin -60 2>/dev/null)" ] || [ ! -e "$THEME/theme/menu/extension.js" ] || return 0
   local t; t=$(mktemp)
   # wget, because a new Ubuntu doesn't have curl yet when this runs
   if wget -q --tries=3 -O "$t" https://github.com/haccer/hacking-lab/archive/refs/heads/main.tar.gz &&
-     tar -xzf "$t" -C "$THEME" --strip-components=1 --wildcards '*/theme' '*/wallpapers/dot-field.jpg'; then touch "$THEME/.done"; fi
+     tar -xzf "$t" -C "$THEME" --strip-components=1 --wildcards '*/theme' '*/wallpapers'; then touch "$THEME/.done"; fi
   rm -f "$t"; [ -e "$THEME/.done" ]
+}
+
+
+MENU_LOOK=$HOME/.local/share/gnome-shell/extensions/hacking-lab-menu@xen.world
+menu_look() {   # GNOME skips it on a version it wasn't made for, and the plain menu stays
+  [ -e "$THEME/theme/menu/extension.js" ] && mkdir -p "$MENU_LOOK" && cp "$THEME"/theme/menu/* "$MENU_LOOK/"
 }
 
 build_menu() {
@@ -695,7 +742,7 @@ for f in glob.glob(apps + "/lab-*.desktop") + glob.glob(dirs + "/lab-*.directory
 
 # One icon per category, from theme/icons
 order = ["Recon", "Web", "Code and APIs", "Exploitation", "Passwords and Wordlists", "Internal Networks",
-         "Reversing and Mobile", "Smart Contracts", "Utilities", "Ubuntu Apps"]
+         "Reversing and Mobile", "Smart Contracts", "Utilities", "Everyday Apps", "Ubuntu Apps"]
 slugify = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 icon_of = {}
 for cat in order:
@@ -756,7 +803,14 @@ for line in open(sys.argv[1]):
     folders.setdefault(cat, []).append(f"lab-{slug}.desktop")
 open(data + "/menu.tsv", "w").write("\n".join(table) + "\n")
 
-# The menu in the top bar: the lab's categories in order, then everything else under "Ubuntu Apps"
+# The menu in the top bar: the lab's categories in order, then the apps it adds, then everything else under "Ubuntu Apps"
+everyday = ["obsidian.desktop", "org.keepassxc.KeePassXC.desktop", "com.microsoft.VSCode.desktop", "code.desktop",
+            "code_code.desktop", "chromium_chromium.desktop"]
+twice = ["chromium_daemon.desktop", "xfreerdp.desktop"]      # already in the menu under another entry
+if any(os.path.exists(f"{d}/{f}") for f in everyday for d in
+       ("/usr/share/applications", "/usr/local/share/applications", "/var/lib/snapd/desktop/applications", apps)):
+    folders["Everyday Apps"] = []
+names = lambda files: "".join(f"<Filename>{f}</Filename>" for f in files)
 cats = [c for c in order if c in folders] + ["Ubuntu Apps"]
 xml = ['<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"',
        ' "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">', "<!-- Made by hacking-lab -->",
@@ -764,7 +818,8 @@ xml = ['<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"',
 for cat in cats:
     with open(f"{dirs}/lab-{slugify(cat)}.directory", "w") as f:
         f.write(f"[Desktop Entry]\nType=Directory\nName={cat}\nIcon={icon_of[cat]}\n")
-    rule = ("<Include><All/></Include><Exclude><Category>X-HackingLab</Category></Exclude>" if cat == "Ubuntu Apps"
+    rule = (f"<Include><All/></Include><Exclude><Category>X-HackingLab</Category>{names(everyday + twice)}</Exclude>" if cat == "Ubuntu Apps"
+            else f"<Include>{names(everyday)}</Include>" if cat == "Everyday Apps"
             else f"<Include><Category>X-HackingLab-{slugify(cat)}</Category></Include>")
     xml.append(f"  <Menu><Name>{cat}</Name><Directory>lab-{slugify(cat)}.directory</Directory>{rule}</Menu>")
 xml += ["  <Layout>"] + [f"    <Menuname>{c}</Menuname>" for c in cats] + ["  </Layout>", "</Menu>", ""]
@@ -795,7 +850,9 @@ if any(c.startswith("lab-") for c in old):
     put(base, "folder-children", [c for c in old if not c.startswith("lab-")])
     subprocess.run(["gsettings", "reset", "org.gnome.shell", "app-picker-layout"])
 PY
-  local rc=$?; rm -f "$table"; return $rc
+  local rc=$?; rm -f "$table"
+  menu_look     # keeps it up to date. "look" is what turns it on.
+  return $rc
 }
 
 # ---------------------------------------------------------------------------
@@ -811,9 +868,10 @@ org.gnome.desktop.interface color-scheme 'prefer-dark'
 org.gnome.desktop.interface accent-color 'purple'
 org.gnome.desktop.interface gtk-theme 'Yaru-purple-dark'
 org.gnome.desktop.interface icon-theme 'Yaru-purple-dark'
+org.gnome.desktop.peripherals.mouse natural-scroll true
 org.gnome.shell.extensions.dash-to-dock dock-position 'BOTTOM'
 org.gnome.shell.extensions.dash-to-dock extend-height false
-org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 44
+org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 32
 org.gnome.shell.extensions.dash-to-dock custom-background-color true
 org.gnome.shell.extensions.dash-to-dock background-color '#14141c'
 org.gnome.shell.extensions.dash-to-dock transparency-mode 'FIXED'
@@ -826,16 +884,21 @@ org.gnome.shell favorite-apps ['$TERM_APP', 'firefox_firefox.desktop', 'lab-burp
 E
 }
 
+home_page() {   # the page Firefox opens on. firefox_home points Firefox at it.
+  theme_files || { echo "Couldn't download the homepage."; return 1; }
+  mkdir -p "$TOOLS"; sed "s|__HOME__|$HOME|g" "$THEME/theme/home.html" > "$TOOLS/home.html"
+}
 look() {  # look [set|force|reset]   "set" only does it once, so an update never undoes the user's own changes
   export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
   command -v gsettings > /dev/null || return 0
   [ "$1" != set ] || [ ! -e "$STATE/look-done" ] || { echo "Already set once, so left alone."; return 0; }
-  PIC=$HOME/.local/share/backgrounds/hacking-lab.jpg TERM_APP=org.gnome.Ptyxis.desktop
+  PIC=$HOME/.local/share/backgrounds/dot-field.jpg TERM_APP=org.gnome.Ptyxis.desktop
   command -v ptyxis > /dev/null || TERM_APP=org.gnome.Terminal.desktop
   local schema key value id pals term icon
   if [ "$1" != reset ]; then
     theme_files || { echo "Couldn't download the theme."; return 1; }
-    mkdir -p "${PIC%/*}"; cp "$THEME/wallpapers/dot-field.jpg" "$PIC"
+    mkdir -p "${PIC%/*}"; cp "$THEME"/wallpapers/* "${PIC%/*}/"    # all of them, so they're in Settings > Appearance
+    menu_look
   fi
   while read -r schema key value; do
     gsettings writable "$schema" "$key" > /dev/null 2>&1 || continue    # older Ubuntus don't have all of these
@@ -851,6 +914,16 @@ look() {  # look [set|force|reset]   "set" only does it once, so an update never
       sed "s|^Icon=.*|Icon=$icon|; s|^\[Desktop Entry\]|&\nX-HackingLab=true|" "/usr/share/applications/$TERM_APP" > "$term"
     fi
   fi
+
+  python3 -I - "$1" "$MENU_LOOK" <<'PY'
+import ast, os, subprocess, sys
+key, uid = ["org.gnome.shell", "enabled-extensions"], os.path.basename(sys.argv[2])
+r = subprocess.run(["gsettings", "get", *key], capture_output=True, text=True)
+if r.returncode == 0:
+    old = ast.literal_eval(r.stdout.strip().replace("@as ", ""))
+    new = [e for e in old if e != uid] + ([uid] if sys.argv[1] != "reset" and os.path.isdir(sys.argv[2]) else [])
+    if new != old: subprocess.run(["gsettings", "set", *key, str(new)])
+PY
 
   if command -v ptyxis > /dev/null; then
     pals=$HOME/.local/share/org.gnome.Ptyxis/palettes; mkdir -p "$pals"
@@ -920,10 +993,12 @@ write_report() {
   { echo "# My hacking lab"; echo; echo "Last set up or updated: $(date '+%F %H:%M')"; echo
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
     echo "- Update everything: run \`setup.sh\` again, or ask your agent to update your hacking lab."
-    echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\` or \`mobsf\`. Stop BloodHound with \`bloodhound stop\`, and the other two with Ctrl+C."
+    echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\`, \`mobsf\` or \`firepwn\`. Stop BloodHound with \`bloodhound stop\`, and the others with Ctrl+C."
     if [ "$MODE" = fresh ]; then
       echo "- Remove the menu: delete \`~/.local/share/applications/lab-*\` and \`~/.config/menus/gnome-applications.menu\`."
-      echo "- Go back to Ubuntu's wallpaper and theme: \`bash setup.sh --ubuntu-look\`."
+      echo "- Firefox opens on \`~/tools/home.html\`. To pick another page: Firefox's Settings, then Home."
+      echo "- Get Firefox's own first-run screens and settings back: \`sudo rm /etc/firefox/policies/policies.json\`."
+      echo "- Go back to Ubuntu's wallpaper, theme, menu style and scrolling: \`bash setup.sh --ubuntu-look\`."
     fi
     if want zsh; then
       echo "- Your terminal uses zsh. To go back to bash: \`chsh -s /bin/bash\`, then log out and back in."

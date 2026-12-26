@@ -61,7 +61,7 @@ You don't have to install all of this by hand. [setup.sh](setup.sh) installs the
 
 There are two ways to set it up:
 
-- **Fresh lab** - Best for a new VM. You get every tool, plus an Apps menu sorted by category like Kali's, zsh, a wallpaper and a dark theme. It also removes apps you don't need in a lab, like the office suite, email, music and games. [See what it looks like](#what-a-fresh-lab-looks-like).
+- **Fresh lab** - Best for a new VM. You get every tool, plus an Apps menu sorted by category like Kali's, zsh, a wallpaper, a dark theme, scrolling that moves the way a Mac's does, and a Firefox that opens straight to a homepage with the links you'll use most. It also removes apps you don't need in a lab, like the office suite, email, music and games. [See what it looks like](#what-a-fresh-lab-looks-like).
 - **Tools only** - Installs every tool and leaves the rest of your Ubuntu alone.
 
 You can add any of these packs to either one:
@@ -129,7 +129,7 @@ When it's done, `LAB.md` in the VM's home folder lists what was installed. If yo
 | `bash setup.sh --with code` | Adds a pack. |
 | `bash setup.sh --status` | Shows what worked and what failed. |
 | `bash setup.sh --look` | Sets the wallpaper and theme again. |
-| `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper and theme. |
+| `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper, theme and scrolling. |
 
 ## What a fresh lab looks like
 
@@ -139,11 +139,16 @@ The hacking tools are in the Apps menu in the top bar, sorted by what they're fo
 | --- | --- |
 | ![The Reversing and Mobile menu beside pwndbg, which shows both strings being compared](assets/screenshots/reversing.webp) | ![badsecrets reporting the known secret behind a JSON Web Token](assets/screenshots/weak-secrets.webp) |
 
-It comes with the first of these [wallpapers](wallpapers). They're all 4K. The icons and terminal colors are in [theme](theme).
+Firefox opens on this page. Paste in something you found, like a hash or a token, and it tells you what it is. Below that are links to bug bounty sites, practice labs and cheat sheets.
 
-| Dot field | Skeleton key | Pin tumbler |
-| --- | --- | --- |
-| ![Waves of teal, violet and amber dots on black, with the Xen logo](wallpapers/dot-field.jpg) | ![A dotted skeleton key on black, with the Xen logo](wallpapers/skeleton-key.png) | ![A line drawing of a lock being picked, with the Xen logo](wallpapers/pin-tumbler.png) |
+![Firefox on the lab's homepage, with a search box that asks what you found and six columns of links](assets/screenshots/homepage.webp)
+
+It comes with these [wallpapers](wallpapers), all 4K, and starts with the first one. To switch, open Settings in the VM and go to Appearance. The icons, menu style, terminal colors and Firefox homepage are in [theme](theme).
+
+| | Dot field | Skeleton key | Pin tumbler |
+| --- | --- | --- | --- |
+| **Vibrant** | ![Waves of glowing dots in blue, violet, pink and orange, with the Xen logo](wallpapers/dot-field.jpg) | ![A gold skeleton key on blue, violet and pink, with the Xen logo](wallpapers/skeleton-key.jpg) | ![A line drawing of a lock being picked, on bright blue, with the Xen logo](wallpapers/pin-tumbler.jpg) |
+| **Dark** | ![Waves of teal, violet and amber dots on black, with the Xen logo](wallpapers/dot-field-dark.jpg) | ![A dotted skeleton key on black, with the Xen logo](wallpapers/skeleton-key-dark.png) | ![A line drawing of a lock being picked, on black, with the Xen logo](wallpapers/pin-tumbler-dark.png) |
 
 ## Everyday tools
 
@@ -175,6 +180,7 @@ It comes with the first of these [wallpapers](wallpapers). They're all 4K. The i
 
 - [Burp Suite](https://portswigger.net/burp/communitydownload) - Reads, changes and replays web requests. Learn this one first.
 - [HUNT](https://github.com/bugcrowd/HUNT) - A Burp extension that points out parameters worth testing. That part needs Burp Pro; the free Burp only gets its testing checklists.
+- [Autorize](https://github.com/Quitten/Autorize) - A Burp extension that repeats your requests as another user, to find pages and data they shouldn't be able to reach.
 - [HTTP Request Smuggler](https://github.com/PortSwigger/http-request-smuggler) - A Burp extension that finds and helps exploit request smuggling.
 - [CSPT](https://github.com/doyensec/CSPTBurpExtension) - A Burp extension for client-side path traversal.
 - [nuclei](https://github.com/projectdiscovery/nuclei) - Scans for known bugs using community templates.
@@ -209,12 +215,14 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 - [H2SpaceX](https://github.com/nxenon/h2spacex) - **A06 Insecure Design.** A Python library for race conditions, using the single-packet attack.
 - [Reset Tolkien](https://github.com/AethliosIK/reset-tolkien) - **A07 Authentication Failures.** Finds password reset tokens that are based on the time.
 - [PHPGGC](https://github.com/ambionics/phpggc) - **A08 Software or Data Integrity Failures.** Builds PHP deserialization payloads for common frameworks.
+- [ysoserial](https://github.com/frohoff/ysoserial) - **A08 Software or Data Integrity Failures.** The same idea for Java, with payloads for common libraries.
 - [Schemathesis](https://github.com/schemathesis/schemathesis) - **A10 Mishandling of Exceptional Conditions.** Sends odd inputs to an API to find crashes and skipped validation.
 
 ### Specialist tools by technology
 
 - [Clairvoyance](https://github.com/nikitastupin/clairvoyance) - **GraphQL.** Recovers the schema when introspection is turned off.
 - [gRPC-Web Coder](https://github.com/nxenon/grpc-pentest-suite) - **gRPC-Web.** A Burp extension that makes the traffic readable without the `.proto` files.
+- [firepwn](https://github.com/0xbigshaq/firepwn-tool) - **Firebase.** A web page you run yourself to check what a project's security rules let you read, write and delete.
 - [aura-inspector](https://github.com/google/aura-inspector) - **Salesforce.** Finds exposed records in Experience Cloud sites.
 - [WPScan](https://github.com/wpscanteam/wpscan) - **WordPress.** Finds vulnerable plugins, themes and versions. Needs a free API token for the vulnerability data.
 
@@ -274,6 +282,8 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 - [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp.
 - [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version.
 - [fourfold](https://github.com/defuse/fourfold) - Audits a codebase with Claude Code against one rule you set, then tries to disprove every bug it finds.
+- [OpenHack](https://github.com/openhackai/openhack) - Scans source code or a running web app with your AI provider, then checks each bug before it reports it.
+- [Cloudflare security-audit-skill](https://github.com/cloudflare/security-audit-skill) - Turns your coding agent into a code auditor, and has a second agent check every finding.
 - [promptfoo](https://github.com/promptfoo/promptfoo) - Tests chatbots and AI agents for prompt injection, jailbreaks and data leaks.
 - [Trail of Bits skills](https://github.com/trailofbits/skills) - Security review and audit skills for Claude Code.
 

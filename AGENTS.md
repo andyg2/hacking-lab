@@ -12,7 +12,7 @@ Ask both questions at once, as multiple choice. Use your multiple choice questio
 
 **How should I set it up?** Pick one.
 
-- **Fresh lab** (recommended for a new VM): every tool, plus a menu sorted by category, zsh, a wallpaper and a dark theme. It also removes Ubuntu's office, mail, media and game apps.
+- **Fresh lab** (recommended for a new VM): every tool, plus a menu sorted by category, zsh, a wallpaper, a dark theme, Mac-style scrolling and a Firefox homepage with useful links. It also removes Ubuntu's office, mail, media and game apps.
 - **Tools only:** every tool, and nothing else changes. Their menus, shell, wallpaper, theme and apps stay as they are.
 
 **Do you want the extra software too?** Pick one.
@@ -85,7 +85,7 @@ Don't scan, attack or send requests to anything to test a tool.
 
 **Left for the user:**
 
-- **Burp Suite extensions:** HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp.
+- **Burp Suite extensions:** Autorize, HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp.
 - **Browser extension:** DOMLogger++.
 - **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
 - **Accounts, API keys and licenses:** WPScan and anything else that asks for one. The user signs up and enters their own keys.
@@ -99,9 +99,11 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 - **Ghidra on ARM64** builds its own native files, because the release only has Intel ones.
 - **pspy, linPEAS and winPEAS** run on the target, so they're only downloaded. pspy has no ARM64 build.
 - **hashcat:** a VM usually can't use the graphics card, so it's slow. Suggest installing it on the main computer as well.
+- **ysoserial** runs on Java 8, because some of its payloads can't be built on a newer Java. Everything else uses Java 25, so leave that as the default.
 - **Docker** needs `sudo`. The user isn't added to the `docker` group, because that group works like root without a password.
-- **Nothing runs by default.** Juice Shop, BloodHound CE and MobSF are downloaded but not started, and Docker waits until something uses it. The `juice-shop`, `bloodhound` and `mobsf` commands start them. Never set a server or a container to start with the VM.
-- **The Apps menu:** entries call `lab-open` with only the tool's short name. Ubuntu's terminal launcher reads anything that starts with a dash as its own option, so never put a tool's options in a menu entry.
+- **Nothing runs by default.** Juice Shop, BloodHound CE and MobSF are downloaded but not started, and Docker waits until something uses it. The `juice-shop`, `bloodhound` and `mobsf` commands start them, and `firepwn` serves its page only while it's open. Never set a server or a container to start with the VM.
+- **The Apps menu:** entries call `lab-open` with only the tool's short name. Ubuntu's terminal launcher reads anything that starts with a dash as its own option, so never put a tool's options in a menu entry. Its look is a small GNOME extension in `theme/menu`. On a GNOME version it wasn't made for, it doesn't load and the plain menu shows.
+- **Firefox:** in a fresh lab, `/etc/firefox/policies/policies.json` sets the homepage, skips the welcome screens and turns off Firefox's usage data. The user can still change the homepage in Firefox's settings. To undo all of it, they delete that file with `sudo`.
 - **Removing Ubuntu's extra apps:** some look optional but take the whole desktop with them. Removing Help (`yelp`), for example, also removes GNOME. The script simulates each removal first. Keep that check, and never remove packages by hand without one.
 
 ## Updating the lab
