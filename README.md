@@ -12,6 +12,8 @@ A lot of people start with Kali Linux, and Kali is all right. But it comes with 
 
 This list keeps to one main pick for each job, and one script installs almost all of it.
 
+New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to set it up, step by step, with pictures.
+
 ![A fresh lab: the Apps menu open on Smart Contracts, and Slither reporting a reentrancy bug in a terminal](assets/screenshots/smart-contracts.webp)
 
 ## Contents
