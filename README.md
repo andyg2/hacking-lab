@@ -1,3 +1,7 @@
+![Hacking Lab, in ANSI block art, next to an old monitor with a skull on the screen](assets/banner.png)
+
+[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04_LTS-E95420?style=for-the-badge&labelColor=000000&logo=ubuntu&logoColor=E95420)](#build-the-vm) [![Works on Intel and ARM64](https://img.shields.io/badge/CPU-Intel_%2B_ARM64-0000AA?style=for-the-badge&labelColor=000000)](#build-the-vm) [![Set up with an AI agent](https://img.shields.io/badge/Setup-AI_agent-AA0000?style=for-the-badge&labelColor=000000)](#install-the-tools-with-an-ai-agent) [![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge&labelColor=000000)](LICENSE) [![Xen Cyber Academy: get early access](https://img.shields.io/badge/Xen_Cyber_Academy-Early_access-007A7A?style=for-the-badge&labelColor=000000)](https://xen.world/academy)
+
 # hacking-lab
 
 Turn a blank Ubuntu VM into a hacking lab for professional work and practice: penetration testing, security consulting, red teaming, bug bounty and Hack The Box.
@@ -11,6 +15,7 @@ This list keeps to one main pick for each job.
 ## Contents
 
 - [Build the VM](#build-the-vm)
+- [Install the tools with an AI agent](#install-the-tools-with-an-ai-agent)
 - [Everyday tools](#everyday-tools)
 - [Bug bounty and web](#bug-bounty-and-web)
   - [Recon](#recon)
@@ -41,6 +46,32 @@ This list keeps to one main pick for each job.
 3. Take a snapshot before you install anything else. If you break something, you go back to it.
 
 Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
+
+## Install the tools with an AI agent
+
+You don't have to install all of this by hand. [AGENTS.md](AGENTS.md) tells an AI agent how to set up the lab for you. It asks what you want the lab for, installs the tools that fit, and checks that each one runs.
+
+These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
+
+1. In your Ubuntu VM, open a terminal and download this repo:
+
+   ```bash
+   sudo apt update && sudo apt install -y git curl
+   git clone https://github.com/haccer/hacking-lab.git
+   cd hacking-lab
+   ```
+
+2. Install Claude Code, then open a new terminal in the same folder:
+
+   ```bash
+   curl -fsSL https://claude.ai/install.sh | bash
+   ```
+
+3. Start it with `claude`, sign in, and say:
+
+   > Set up my hacking lab.
+
+When it's done, you get a `LAB.md` file in your home folder that lists what was installed and how to update it. To update later, open the same folder and say "Update my hacking lab."
 
 ## Everyday tools
 
