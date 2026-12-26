@@ -51,10 +51,10 @@ These were true in December 2026. Check if they still are.
 
 List them at the end with their links:
 
-- **Burp Suite extensions:** HUNT, HTTP Request Smuggler, CSPT, nowafpls and gRPC-Web Coder. They're added from inside Burp.
-- **Browser extensions:** DOMLogger++ and FrogPost.
+- **Burp Suite extensions:** HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp.
+- **Browser extensions:** DOMLogger++.
 - **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
-- **Accounts, API keys and licenses:** WPScan, bbscope and anything else that asks for one. The user signs up and enters their own keys.
+- **Accounts, API keys and licenses:** WPScan and anything else that asks for one. The user signs up and enters their own keys.
 - **References and Places to practice:** these are websites and practice labs. Offer to set up Juice Shop in Docker, reachable only from the VM.
 
 ## 6. Check it works

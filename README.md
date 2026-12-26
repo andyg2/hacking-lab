@@ -92,9 +92,6 @@ When it's done, you get a `LAB.md` file in your home folder that lists what was 
 - [httpx](https://github.com/projectdiscovery/httpx) - Checks which hosts are live and what they run.
 - [katana](https://github.com/projectdiscovery/katana) - Crawls a site to map its pages and endpoints.
 - [hakoriginfinder](https://github.com/hakluke/hakoriginfinder) - Finds the real server behind a WAF or proxy, from a list of IP addresses.
-- [bbscope](https://github.com/sw33tLie/bbscope) - Pulls program scopes from HackerOne, Bugcrowd, Intigriti, YesWeHack and Immunefi.
-- [Gungnir](https://github.com/g0ldencybersec/gungnir) - Watches new SSL certificates, so you see new subdomains as they appear.
-- [csprecon](https://github.com/edoardottt/csprecon) - Finds related domains from a site's Content Security Policy.
 
 ### Content discovery and fuzzing
 
@@ -108,15 +105,11 @@ When it's done, you get a `LAB.md` file in your home folder that lists what was 
 - [HUNT](https://github.com/bugcrowd/HUNT) - A Burp extension that points out parameters worth testing.
 - [HTTP Request Smuggler](https://github.com/PortSwigger/http-request-smuggler) - A Burp extension that finds and helps exploit request smuggling.
 - [CSPT](https://github.com/doyensec/CSPTBurpExtension) - A Burp extension for client-side path traversal.
-- [nowafpls](https://github.com/assetnote/nowafpls) - A Burp extension that gets past WAFs by padding requests with junk data.
-- [FrogPost](https://github.com/thisis0xczar/FrogPost) - A Chrome extension that tests `postMessage` for bugs.
 - [nuclei](https://github.com/projectdiscovery/nuclei) - Scans for known bugs using community templates.
-- [Misconfig Mapper](https://github.com/intigriti/misconfig-mapper) - Checks the third-party services a company uses for common misconfigurations.
 - [sqlmap](https://github.com/sqlmapproject/sqlmap) - Finds and exploits SQL injection. Not allowed in the OSCP exam.
 - [git-dumper](https://github.com/arthaud/git-dumper) - Downloads the source code from an exposed `.git` folder.
 - [Sourcemapper](https://github.com/denandz/sourcemapper) - Rebuilds a site's original JavaScript files from an exposed source map.
 - [TruffleHog](https://github.com/trufflesecurity/trufflehog) - Finds leaked keys and passwords in code, and checks if they still work.
-- [Force Push Scanner](https://github.com/trufflesecurity/force-push-scanner) - Finds secrets in GitHub commits people thought they erased.
 - [Malicious PDF](https://github.com/jonaslejon/malicious-pdf) - Makes test PDFs for upload forms, PDF converters and viewers.
 
 ### Takeovers and supply chain
@@ -158,7 +151,6 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 - [Foundry](https://github.com/foundry-rs/foundry) - Builds, tests and forks contracts. Use it to write proofs of concept.
 - [Slither](https://github.com/crytic/slither) - Checks Solidity and Vyper code for known problems.
 - [heimdall-rs](https://github.com/Jon-Becker/heimdall-rs) - Decompiles contracts that have no published source.
-- [EVMole](https://github.com/cdump/evmole) - Pulls functions and storage layout from contracts that have no published source.
 - [DeFiHackLabs](https://github.com/SunWeb3Sec/DeFiHackLabs) - Real DeFi hacks, rebuilt in Foundry so you can run and study them.
 
 ## Hack The Box and OSCP
@@ -188,7 +180,6 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 - [Impacket](https://github.com/fortra/impacket) - Python scripts for working with Windows protocols.
 - [NetExec](https://github.com/Pennyw0rth/NetExec) - Tests credentials and lists shares across many hosts. It replaced CrackMapExec.
 - [BloodHound CE](https://github.com/SpecterOps/BloodHound) - Draws the paths from the user you have to Domain Admin.
-- [MSSQLHound](https://github.com/SpecterOps/MSSQLHound) - Adds SQL Server attack paths to BloodHound.
 - [Evil-WinRM](https://github.com/Hackplayers/evil-winrm) - Gives you a Windows shell when you have a password or hash.
 - [Certipy](https://github.com/ly4k/Certipy) - Finds and abuses weak certificate services (AD CS).
 - [Responder](https://github.com/lgandx/Responder) - Captures hashes from Windows name lookups on the network.
@@ -198,14 +189,12 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 - [Ghidra](https://github.com/NationalSecurityAgency/ghidra) - Turns compiled programs back into readable code.
 - [pwndbg](https://github.com/pwndbg/pwndbg) - Makes GDB far easier to read for exploit work.
-- [pwninit](https://github.com/io12/pwninit) - Sets up a binary exploit challenge in one command.
-- [ILSpy](https://github.com/icsharpcode/ILSpy) - Turns .NET programs back into readable code.
-- [Vineflower](https://github.com/Vineflower/vineflower) - Turns modern Java programs back into readable code.
 - [jadx](https://github.com/skylot/jadx) - Turns Android apps back into Java.
 - [hermes-dec](https://github.com/P1sec/hermes-dec) - Decompiles React Native apps built with Hermes, where jadx can't read the main code.
 - [Blutter](https://github.com/worawit/blutter) - Reverses Flutter apps. Android arm64 only.
 - [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) - Scans Android and iOS apps and reports what it finds.
 - [Frida](https://github.com/frida/frida) - Changes how an app behaves while it runs.
+- [Frida interception scripts](https://github.com/httptoolkit/frida-interception-and-unpinning) - Ready-made Frida scripts that get past certificate pinning, so you can see an app's traffic.
 - [Objection](https://github.com/sensepost/objection) - Explores and tests mobile apps from your terminal, built on Frida.
 
 ## AI
