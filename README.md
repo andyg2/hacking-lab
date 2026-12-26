@@ -1,6 +1,6 @@
 ![Hacking Lab, in ANSI block art, next to an old monitor with a skull on the screen](assets/banner.png)
 
-[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04_LTS-E95420?style=for-the-badge&labelColor=000000&logo=ubuntu&logoColor=E95420)](#build-the-vm) [![Works on Intel and ARM64](https://img.shields.io/badge/CPU-Intel_%2B_ARM64-0000AA?style=for-the-badge&labelColor=000000)](#build-the-vm) [![Set up with an AI agent](https://img.shields.io/badge/Setup-AI_agent-AA0000?style=for-the-badge&labelColor=000000)](#install-the-tools-with-an-ai-agent) [![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge&labelColor=000000)](LICENSE) [![Xen Cyber Academy: get early access](https://img.shields.io/badge/Xen_Cyber_Academy-Early_access-007A7A?style=for-the-badge&labelColor=000000)](https://xen.world/academy)
+[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04_LTS-E95420?style=for-the-badge&labelColor=000000&logo=ubuntu&logoColor=E95420)](#build-the-vm) [![Works on Intel and ARM64](https://img.shields.io/badge/CPU-Intel_%2B_ARM64-0000AA?style=for-the-badge&labelColor=000000)](#build-the-vm) [![Set up with an AI agent](https://img.shields.io/badge/Setup-AI_agent-AA0000?style=for-the-badge&labelColor=000000)](#with-an-ai-agent) [![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge&labelColor=000000)](LICENSE) [![Xen Cyber Academy: get early access](https://img.shields.io/badge/Xen_Cyber_Academy-Early_access-007A7A?style=for-the-badge&labelColor=000000)](https://xen.world/academy)
 
 # hacking-lab
 
@@ -10,12 +10,18 @@ Turn a blank Ubuntu VM into a hacking lab for professional work and practice: pe
 
 A lot of people start with Kali Linux, and Kali is all right. But it comes with a lot you don't need. Setting up your own Ubuntu VM teaches you Linux, and you know what every tool in it is for.
 
-This list keeps to one main pick for each job.
+This list keeps to one main pick for each job, and one script installs almost all of it.
+
+![A fresh lab: the Apps menu open on Smart Contracts, and Slither reporting a reentrancy bug in a terminal](assets/screenshots/smart-contracts.webp)
 
 ## Contents
 
 - [Build the VM](#build-the-vm)
-- [Install the tools with an AI agent](#install-the-tools-with-an-ai-agent)
+- [Install the tools](#install-the-tools)
+  - [With an AI agent](#with-an-ai-agent)
+  - [With the script](#with-the-script)
+  - [Update it or change it](#update-it-or-change-it)
+- [What a fresh lab looks like](#what-a-fresh-lab-looks-like)
 - [Everyday tools](#everyday-tools)
 - [Bug bounty and web](#bug-bounty-and-web)
   - [Recon](#recon)
@@ -41,37 +47,101 @@ This list keeps to one main pick for each job.
 
 ## Build the VM
 
-1. Install a VM app: [VMware Fusion](https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion) on a Mac, or [VirtualBox](https://www.virtualbox.org/wiki/Downloads) on Windows.
-2. Install [Ubuntu 26.04 LTS](https://ubuntu.com/download/desktop) in it. On an Apple Silicon Mac, get the ARM64 version.
+1. Install a VM app: [UTM](https://mac.getutm.app) or [VMware Fusion](https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion) on a Mac, or [VirtualBox](https://www.virtualbox.org/wiki/Downloads) on Windows.
+2. Install [Ubuntu 26.04 LTS](https://ubuntu.com/download/desktop) in it. On an Apple Silicon Mac, get the ARM64 version. Give the VM at least 50 GB of disk, and 8 GB of memory if you can spare it. The full lab takes about 19 GB.
 3. Take a snapshot before you install anything else. If you break something, you go back to it.
 
 Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
 
-## Install the tools with an AI agent
+## Install the tools
 
-You don't have to install all of this by hand. [AGENTS.md](AGENTS.md) tells an AI agent how to set up the lab for you. It asks what you want the lab for, installs the tools that fit, and checks that each one runs. It also sorts them into an Applications menu by category, like Kali does, so you can find a tool without knowing its name.
+You don't have to install all of this by hand. [setup.sh](setup.sh) installs the tools on this list, on Intel, AMD and ARM64, and checks that they start. You add the Burp and browser extensions yourself, and anything that needs its own public server.
 
-These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
+There are two ways to set it up:
 
-1. In your Ubuntu VM, open a terminal and download this repo:
+- **Fresh lab** - Best for a new VM. You get every tool, plus an Apps menu sorted by category like Kali's, zsh, a wallpaper and a dark theme. It also removes apps you don't need in a lab, like the office suite, email, music and games. [See what it looks like](#what-a-fresh-lab-looks-like).
+- **Tools only** - Installs every tool and leaves the rest of your Ubuntu alone.
+
+You can add any of these packs to either one:
+
+- **notes** - [Obsidian](https://obsidian.md) for notes and reports, and [KeePassXC](https://keepassxc.org) for passwords.
+- **code** - [VS Code](https://code.visualstudio.com), for reading source code and writing your own tools.
+- **network** - [FreeRDP](https://www.freerdp.com) and [smbclient](https://www.samba.org) for Windows machines, [ProxyChains](https://github.com/rofl0r/proxychains-ng) to send any tool through a proxy, and [socat](http://www.dest-unreach.org/socat/) to connect and forward almost anything.
+- **terminal** - [fzf](https://github.com/junegunn/fzf) and [ripgrep](https://github.com/BurntSushi/ripgrep) for fast searching, [rlwrap](https://github.com/hanslub42/rlwrap) for history in basic shells, and [ExifTool](https://exiftool.org) for hidden details in files. It adds [zsh](https://www.zsh.org) too, which a fresh lab always has.
+
+### With an AI agent
+
+[AGENTS.md](AGENTS.md) tells an AI agent how to run the script for you and fix anything that breaks. It asks you which setup and which packs you want, and does the rest.
+
+The agent runs on your own computer and sets up the VM from there, so you don't have to sign in to anything inside the VM. These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
+
+1. In your Ubuntu VM, open a terminal, turn on SSH, and get the VM's address and your username:
 
    ```bash
-   sudo apt update && sudo apt install -y git curl
+   sudo apt update && sudo apt install -y openssh-server
+   hostname -I
+   whoami
+   ```
+
+2. On your own computer, [install Claude Code](https://code.claude.com/docs/en/setup). Then download this repo and start it:
+
+   ```bash
    git clone https://github.com/haccer/hacking-lab.git
    cd hacking-lab
+   claude
    ```
 
-2. Install Claude Code, then open a new terminal in the same folder:
+3. Tell it where the VM is, using what step 1 printed:
 
-   ```bash
-   curl -fsSL https://claude.ai/install.sh | bash
-   ```
+   > Set up my hacking lab. The VM is username@address.
 
-3. Start it with `claude`, sign in, and say:
+It asks you two multiple choice questions. Then it gives you one command to paste, and you type the VM's password. That's all you have to do.
 
-   > Set up my hacking lab.
+### With the script
 
-When it's done, you get a `LAB.md` file in your home folder that lists what was installed and how to update it. To update later, open the same folder and say "Update my hacking lab."
+Don't want to use an agent? Run the script inside the VM yourself:
+
+```bash
+sudo apt update && sudo apt install -y git
+git clone https://github.com/haccer/hacking-lab.git
+cd hacking-lab && bash setup.sh
+```
+
+That sets up a fresh lab. For only the tools, or to add packs:
+
+```bash
+bash setup.sh --tools
+bash setup.sh --with notes,network
+bash setup.sh --tools --with all
+```
+
+After a fresh lab, log out and back in to see the Apps menu.
+
+### Update it or change it
+
+When it's done, `LAB.md` in the VM's home folder lists what was installed. If you used an agent, open the same folder on your computer and say "Update my hacking lab." If you ran the script yourself, go to the `hacking-lab` folder in the VM:
+
+| Command | What it does |
+| --- | --- |
+| `git pull && bash setup.sh` | Updates everything. It remembers your setup and packs. |
+| `bash setup.sh --with code` | Adds a pack. |
+| `bash setup.sh --status` | Shows what worked and what failed. |
+| `bash setup.sh --look` | Sets the wallpaper and theme again. |
+| `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper and theme. |
+
+## What a fresh lab looks like
+
+The hacking tools are in the Apps menu in the top bar, sorted by what they're for. Click a command line tool and a terminal opens with its help, ready for you to type.
+
+| pwndbg, stopped where a program checks its password | badsecrets, finding the weak key that signed a token |
+| --- | --- |
+| ![The Reversing and Mobile menu beside pwndbg, which shows both strings being compared](assets/screenshots/reversing.webp) | ![badsecrets reporting the known secret behind a JSON Web Token](assets/screenshots/weak-secrets.webp) |
+
+It comes with the first of these [wallpapers](wallpapers). They're all 4K. The icons and terminal colors are in [theme](theme).
+
+| Dot field | Skeleton key | Pin tumbler |
+| --- | --- | --- |
+| ![Waves of teal, violet and amber dots on black, with the Xen logo](wallpapers/dot-field.jpg) | ![A dotted skeleton key on black, with the Xen logo](wallpapers/skeleton-key.png) | ![A line drawing of a lock being picked, with the Xen logo](wallpapers/pin-tumbler.png) |
 
 ## Everyday tools
 

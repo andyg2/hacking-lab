@@ -1,0 +1,926 @@
+#!/bin/bash
+# Sets up a hacking lab on Ubuntu (Intel/AMD or ARM64). There are two ways to run it:
+#
+#   bash setup.sh            A fresh lab: the tools, a menu sorted by category, zsh, a wallpaper and dark
+#                            theme, and Ubuntu's office, mail, media and game apps removed. Best for a new VM.
+#   bash setup.sh --tools    Only the tools. Your menus, shell, wallpaper, theme and apps stay as they are.
+#
+# Add software packs to either one with --with, by pack or by name:
+#
+#   notes      Obsidian, KeePassXC
+#   code       VS Code
+#   network    FreeRDP, smbclient, ProxyChains, socat
+#   terminal   fzf, ripgrep, rlwrap, ExifTool, and zsh (a fresh lab always gets zsh)
+#
+#   bash setup.sh --with notes,network
+#   bash setup.sh --tools --with all
+#   bash setup.sh --with obsidian,socat
+#
+# It asks for your password once, and remembers your choices for updates. Also:
+#
+#   bash setup.sh --status        Show what worked and what failed.
+#   bash setup.sh --user          Only the parts that don't need sudo.
+#   bash setup.sh --look          Set the wallpaper and theme again.
+#   bash setup.sh --ubuntu-look   Go back to Ubuntu's wallpaper and theme.
+#
+# Run it again at any time to update. Releases are looked up when it runs,
+# so there are no version numbers to maintain in here.
+# Logs: ~/.hacking-lab/logs and /var/log/hacking-lab
+
+SELF=$(readlink -f "$0")
+SYS=/var/log/hacking-lab
+APT_DONE=/run/hacking-lab-apt-done
+STATE=$HOME/.hacking-lab
+BIN=$HOME/.local/bin
+TOOLS=$HOME/tools
+LISTS=$HOME/wordlists
+MODE=${LAB_MODE:-$(cat "$STATE/mode" 2>/dev/null)}; MODE=${MODE:-fresh}    # fresh or tools
+PICKS=${LAB_PICKS-$(cat "$STATE/packs" 2>/dev/null)}                       # optional software
+
+want() { case " $PICKS " in *" $1 "*) return 0 ;; esac; [ "$1" = zsh ] && [ "$MODE" = fresh ]; }
+pick() {  # pick NAME,NAME...   adds packs or single tools to what's already picked
+  local n x
+  for n in ${1//,/ }; do
+    case ${n,,} in
+      all)      x="obsidian keepassxc vscode freerdp smbclient proxychains socat fzf ripgrep rlwrap exiftool zsh" ;;
+      notes)    x="obsidian keepassxc" ;;
+      code)     x="vscode" ;;
+      network)  x="freerdp smbclient proxychains socat" ;;
+      terminal) x="fzf ripgrep rlwrap exiftool zsh" ;;
+      obsidian|keepassxc|vscode|freerdp|smbclient|proxychains|socat|fzf|ripgrep|rlwrap|exiftool|zsh) x=${n,,} ;;
+      *) echo "There's no pack called '$n'. The packs are notes, code, network, terminal and all."; exit 1 ;;
+    esac
+    for x in $x; do case " $PICKS " in *" $x "*) ;; *) PICKS="${PICKS:+$PICKS }$x" ;; esac; done
+  done
+}
+
+case $(uname -m) in
+  x86_64)        GOARCH=amd64 UARCH=x86_64 XARCH=x64   BURP=linux ;;
+  aarch64|arm64) GOARCH=arm64 UARCH=arm64  XARCH=arm64 BURP=linuxarm64 ;;
+  *) echo "This needs a 64-bit Intel, AMD or ARM CPU. This one is $(uname -m)."; exit 1 ;;
+esac
+
+say() { printf '\n== %s\n' "$*"; }
+
+check_machine() {
+  . /etc/os-release
+  [ "$ID" = ubuntu ] || { echo "This is for Ubuntu. This machine runs $PRETTY_NAME."; exit 1; }
+  if [ "$(systemd-detect-virt)" = none ] && [ -z "$LAB_NOT_A_VM" ]; then
+    echo "This doesn't look like a VM. To set it up here anyway: LAB_NOT_A_VM=1 bash setup.sh"; exit 1
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Part 1: needs sudo
+# ---------------------------------------------------------------------------
+
+# Apps a hacking lab doesn't need. Which ones are there depends on the choices made when installing Ubuntu.
+BLOAT="libreoffice* thunderbird* rhythmbox* shotwell* transmission-* evolution deja-dup simple-scan
+  cheese gnome-snapshot totem showtime gnome-calendar gnome-contacts gnome-weather gnome-maps gnome-music
+  gnome-tour usb-creator-gtk aisleriot gnome-mahjongg gnome-mines gnome-sudoku
+  ubuntu-report ubuntu-insights whoopsie apport popularity-contest"
+# Some apps look optional but take the desktop with them, so nothing is removed if one of these would go too.
+KEEP='^(ubuntu-desktop-minimal|ubuntu-session|gnome-shell|gdm3|gnome-control-center|nautilus|ptyxis|gnome-terminal|network-manager|snapd|sudo|openssh-server|xdg-desktop-portal-gnome)$'
+
+remove_bloat() {
+  local p found gone removed=0
+  for p in $BLOAT; do
+    found=$(dpkg-query -W -f '${db:Status-Status} ${Package}\n' "$p" 2>/dev/null | awk '$1=="installed"{print $2}')
+    [ -n "$found" ] || continue
+    gone=$(apt-get -s purge $found 2>/dev/null | awk '$1=="Purg"||$1=="Remv"{print $2}')
+    if grep -qE "$KEEP" <<< "$gone"; then echo "Keeping $p, because the desktop needs it"; continue; fi
+    [ -n "$DRY_RUN" ] && { echo "Would remove:" $gone; continue; }
+    apt-get -y -q -o DPkg::Lock::Timeout=600 purge $found && removed=$((removed+1))
+  done
+  for p in thunderbird; do
+    if snap list $p > /dev/null 2>&1 && [ -z "$DRY_RUN" ]; then snap remove $p && removed=$((removed+1)); fi
+  done
+  echo "Removed $removed"
+}
+
+system_part() {
+  [ "$(id -u)" = 0 ] || { echo "Run: sudo bash setup.sh --system"; exit 1; }
+  mkdir -p $SYS; : > $SYS/status; chmod 755 $SYS; rm -f $APT_DONE
+  exec > >(tee -a $SYS/system.log) 2>&1
+  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+  local apt="apt-get -y -q -o DPkg::Lock::Timeout=600" p helper failed=()
+
+  [ "$MODE" = tools ] || case $(systemd-detect-virt) in          # copy and paste, and screen resizing
+    vmware)          helper="open-vm-tools-desktop" ;;
+    oracle)          helper="virtualbox-guest-utils virtualbox-guest-x11" ;;
+    kvm|qemu|apple)  helper="spice-vdagent qemu-guest-agent" ;;
+  esac
+
+  say "Ubuntu packages"
+  [ "$MODE" = tools ] || helper="$helper gnome-shell-extension-apps-menu desktop-file-utils"
+  want zsh         && helper="$helper zsh zsh-autosuggestions zsh-syntax-highlighting"
+  want keepassxc   && helper="$helper keepassxc"
+  want freerdp     && helper="$helper freerdp3-x11"
+  want smbclient   && helper="$helper smbclient"
+  want proxychains && helper="$helper proxychains4"
+  want socat       && helper="$helper socat"
+  want fzf         && helper="$helper fzf"
+  want ripgrep     && helper="$helper ripgrep"
+  want rlwrap      && helper="$helper rlwrap"
+  want exiftool    && helper="$helper libimage-exiftool-perl"
+  local pkgs="ca-certificates curl wget git gnupg unzip xz-utils 7zip tmux jq prips
+    bind9-dnsutils openvpn pipx python3-venv python3-dev python3-pip build-essential pkg-config
+    cmake ninja-build cargo rustc libssl-dev zlib1g-dev libgmp-dev libpcap-dev libbz2-dev libffi-dev
+    libkrb5-dev libreadline-dev libyaml-dev libcurl4-openssl-dev libicu-dev libcapstone-dev
+    python3-pyelftools python3-requests openjdk-25-jdk php-cli ruby ruby-dev nmap hashcat
+    pocl-opencl-icd krb5-user adb $helper"
+  $apt update
+  # All at once is fast. If one package is missing, fall back to one at a time.
+  if ! $apt install $pkgs; then
+    for p in $pkgs; do $apt install "$p" || failed+=("$p"); done
+  fi
+  touch $APT_DONE
+  if [ ${#failed[@]} = 0 ]; then echo "OK ubuntu-packages" >> $SYS/status
+  else echo "FAILED ubuntu-packages: ${failed[*]}" >> $SYS/status; fi
+
+  say "Docker"
+  (
+    set -e; . /etc/os-release
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/docker.asc\n' \
+      "$VERSION_CODENAME" "$(dpkg --print-architecture)" > /etc/apt/sources.list.d/docker.sources
+    $apt update
+    $apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  )
+  if [ $? = 0 ]; then echo "OK docker"; else echo "FAILED docker"; fi >> $SYS/status
+
+  if [ "$MODE" = fresh ]; then
+    say "Removing apps you don't need here"
+    remove_bloat; echo "OK remove-bloat" >> $SYS/status
+  fi
+  if want zsh; then
+    if [ -x /usr/bin/zsh ] && [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && usermod -s /usr/bin/zsh "$SUDO_USER"
+    then echo "OK zsh"; else echo "FAILED zsh"; fi >> $SYS/status
+  fi
+
+  # The big downloads carry on in the background, so the terminal is free again.
+  install -m 755 "$SELF" /usr/local/sbin/hacking-lab-setup
+  systemctl reset-failed hacking-lab-big 2>/dev/null
+  systemctl is-active -q hacking-lab-big ||
+    systemd-run -q --unit=hacking-lab-big --collect --setenv=LAB_MODE="$MODE" --setenv=LAB_PICKS="$PICKS" /bin/bash /usr/local/sbin/hacking-lab-setup --big
+  say "The part that needs your password is done"
+}
+
+big_part() {
+  export DEBIAN_FRONTEND=noninteractive HOME=/root
+  STATE=$SYS; mkdir -p "$STATE/api"
+  step() {
+    local n=$1; shift
+    ( set -e; "$@" ) > "$SYS/$n.log" 2>&1
+    if [ $? = 0 ]; then echo "OK $n"; else echo "FAILED $n"; fi >> $SYS/status
+  }
+  juice() {
+    docker pull -q bkimminich/juice-shop
+    docker rm -f juice-shop 2>/dev/null || true
+    docker run -d --name juice-shop --restart unless-stopped -p 127.0.0.1:3000:3000 bkimminich/juice-shop
+  }
+  metasploit() {
+    local t; t=$(mktemp)
+    curl -fsSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb -o "$t"
+    sh "$t" || true
+    # Their server swaps files in while a nightly build is published, so apt can fail for a few minutes.
+    for _ in 1 2 3 4 5; do
+      command -v msfconsole && break
+      sleep 60; apt-get update; apt-get -y -q -o DPkg::Lock::Timeout=600 install metasploit-framework || true
+    done
+    rm -f "$t"; command -v msfconsole
+  }
+  bloodhound() {
+    install -d /opt/bloodhound
+    curl -fsSL https://raw.githubusercontent.com/SpecterOps/BloodHound/main/examples/docker-compose/docker-compose.yml \
+      -o /opt/bloodhound/docker-compose.yml
+    docker compose -f /opt/bloodhound/docker-compose.yml pull -q
+  }
+  obsidian() {   # the sandbox helper has to belong to root, so this can't live in the user's folder
+    local arch="" tag url sum t; [ $GOARCH = arm64 ] && arch=-arm64
+    mkdir -p /usr/local/share/applications
+    printf '[Desktop Entry]\nType=Application\nName=Obsidian\nComment=Notes for targets, boxes and reports.\nExec=/opt/obsidian/obsidian %%u\nIcon=/opt/obsidian/resources/icon.png\nStartupWMClass=md.obsidian.Obsidian\nMimeType=x-scheme-handler/obsidian;\nCategories=Office;\n' \
+      > /usr/local/share/applications/obsidian.desktop
+    read -r tag url sum < <(latest obsidianmd/obsidian-releases "^obsidian-[0-9.]+$arch\.tar\.gz$")
+    [ -n "$url" ]; [ "$(cat /opt/obsidian/.from 2>/dev/null)" != "$url" ] || return 0
+    t=$(mktemp -d); curl -fsSL "$url" -o "$t/o.tar.gz"
+    [ "$sum" = - ] || echo "$sum  $t/o.tar.gz" | sha256sum -c
+    rm -rf /opt/obsidian; mkdir /opt/obsidian; tar -xzf "$t/o.tar.gz" -C /opt/obsidian --strip-components=1 --no-same-owner
+    chmod 4755 /opt/obsidian/chrome-sandbox; rm -rf "$t"
+    ln -sf /opt/obsidian/obsidian /usr/local/bin/obsidian
+    echo "$url" > /opt/obsidian/.from
+  }
+  vscode() {     # Microsoft's package adds its own repository, so Ubuntu keeps it updated
+    command -v code && return 0
+    local t a=x64; t=$(mktemp -d); [ $GOARCH = arm64 ] && a=arm64
+    curl -fsSL "https://update.code.visualstudio.com/latest/linux-deb-$a/stable" -o "$t/code.deb"
+    echo "code code/add-microsoft-repo boolean true" | debconf-set-selections
+    chmod 755 "$t"; apt-get -y -q -o DPkg::Lock::Timeout=600 install "$t/code.deb"; rm -rf "$t"
+  }
+  step juice-shop juice
+  want obsidian && step obsidian obsidian
+  want vscode   && step vscode vscode
+  step chromium snap install chromium      # pphack drives it
+  step bloodhound bloodhound
+  step mobsf docker pull -q opensecurity/mobile-security-framework-mobsf:latest
+  step metasploit metasploit
+  echo "BIG-DONE" >> $SYS/status
+}
+
+# ---------------------------------------------------------------------------
+# Part 2: no sudo
+# ---------------------------------------------------------------------------
+
+run() {  # run NAME COMMAND...   logs it and records whether it worked
+  local n=$1 t=$SECONDS rc; shift
+  ( set -e; "$@" ) > "$STATE/logs/$n.log" 2>&1 < /dev/null; rc=$?
+  if [ $rc = 0 ]; then echo "OK $n $((SECONDS-t))s"; else echo "FAILED $n $((SECONDS-t))s"; fi >> "$STATE/status"
+}
+bg() {   # same, in the background, with at most $POOL at once
+  while [ "$(jobs -rp | wc -l)" -ge "${POOL:-6}" ]; do wait -n; done
+  run "$@" &
+}
+
+release_page() {  # the newest release of OWNER/REPO, from its web page, in the same shape as the API's answer
+  python3 -I - "$1" <<'PY'
+import json, re, sys, urllib.request
+site, repo = "https://github.com/", sys.argv[1]
+def page(u): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "hacking-lab"}), timeout=30)
+tag = page(f"{site}{repo}/releases/latest").geturl().split("/releases/tag/")[1]
+assets = []
+for m in re.finditer(r'href="/([^"]+/releases/download/[^"]+)"|(sha256:[0-9a-f]{64})', page(f"{site}{repo}/releases/expanded_assets/{tag}").read().decode()):
+    if m[1]: assets.append({"name": m[1].split("/")[-1], "browser_download_url": site + m[1]})
+    elif assets: assets[-1].setdefault("digest", m[2])
+if not assets: sys.exit("No downloads listed for " + repo)
+print(json.dumps({"tag_name": urllib.request.unquote(tag), "assets": assets}))
+PY
+}
+
+latest() {  # latest OWNER/REPO REGEX   prints: tag url sha256
+  local cache="$STATE/api/${1//\//_}.json"
+  if [ -z "$(find "$cache" -mmin -60 2>/dev/null)" ]; then
+    # GitHub's API allows 60 lookups an hour. After that, read the same list from the normal release page.
+    wget -q --tries=2 ${GITHUB_TOKEN:+--header="Authorization: Bearer $GITHUB_TOKEN"} \
+      -O "$cache.$BASHPID" "https://api.github.com/repos/$1/releases/latest" ||
+      release_page "$1" > "$cache.$BASHPID" ||
+      { rm -f "$cache.$BASHPID"; echo "GitHub didn't answer for $1." >&2; return 1; }
+    touch "$cache.$BASHPID"; mv "$cache.$BASHPID" "$cache"     # wget keeps the server's date, so set today's
+  fi
+  python3 -I - "$cache" "$2" <<'PY'
+import json, re, sys
+r = json.load(open(sys.argv[1]))
+m = [a for a in r["assets"] if re.search(sys.argv[2], a["name"])]
+if not m:
+    sys.exit("No download matches %s in %s" % (sys.argv[2], r["tag_name"]))
+print(r["tag_name"], m[0]["browser_download_url"], (m[0].get("digest") or "-").replace("sha256:", ""))
+PY
+}
+
+release() {  # release NAME OWNER/REPO REGEX INSTALLER [ARGS]
+  local name=$1 info tag url sha dir
+  if ! info=$(latest "$2" "$3"); then
+    [ -s "$STATE/versions/$name" ] || return 1
+    echo "Couldn't look for a newer version, so $(cat "$STATE/versions/$name") stays."; return 0
+  fi
+  read -r tag url sha <<< "$info"
+  if [ "$(cat "$STATE/versions/$name" 2>/dev/null)" = "$tag" ]; then echo "Already on $tag"; return 0; fi
+  dir=$(mktemp -d "$STATE/tmp/$name.XXXX")
+  wget -nv --tries=3 -O "$dir/${url##*/}" "$url"
+  if [ "$sha" = - ]; then echo "No published checksum"; else echo "$sha  $dir/${url##*/}" | sha256sum -c --quiet; fi
+  shift 3; local how=$1; shift
+  "$how" "$dir/${url##*/}" "$@"
+  rm -rf "$dir"; echo "$tag" > "$STATE/versions/$name"
+}
+
+unpack() {
+  mkdir -p "$2"
+  case $1 in *.zip) unzip -q "$1" -d "$2" ;; *) tar -xf "$1" -C "$2" ;; esac
+}
+raw()  { install -D -m 755 "$1" "$2"; }           # a single file: raw FILE DEST
+bins() {                                          # commands in an archive: bins FILE NAME[:NEWNAME]...
+  local x="$1.d" b f; unpack "$1" "$x"; shift
+  for b in "$@"; do
+    f=$(find "$x" -type f -name "${b%%:*}" | head -1); [ -n "$f" ]
+    install -m 755 "$f" "$BIN/${b##*:}"
+  done
+}
+tree() {                                          # a whole folder: tree FILE FOLDER
+  local x="$1.d"; unpack "$1" "$x"
+  while [ "$(ls -A "$x" | wc -l)" = 1 ] && [ -d "$x/$(ls -A "$x")" ]; do x="$x/$(ls -A "$x")"; done
+  rm -rf "${TOOLS:?}/$2"; mv "$x" "$TOOLS/$2"
+}
+clone() {                                         # clone URL FOLDER
+  if [ -d "$2/.git" ]; then git -C "$2" pull -q --ff-only; else rm -rf "$2"; git clone -q --depth 1 "$1" "$2"; fi
+}
+launcher() { printf '#!/bin/sh\n%s\n' "$2" > "$BIN/$1"; chmod +x "$BIN/$1"; }
+
+pip_tool() {                                      # pip_tool NAME SPEC
+  if [ -d "$HOME/.local/share/pipx/venvs/$1" ]; then pipx upgrade "$1"; else pipx install "$2"; fi
+}
+venv_tool() {                                     # venv_tool COMMAND REPO SCRIPT PACKAGES...
+  local d=$TOOLS/${2##*/} cmd=$1 script=$3; clone "https://github.com/$2" "$d"; shift 3
+  [ -x "$d/.venv/bin/pip" ] || python3 -m venv "$d/.venv"
+  if [ $# -gt 0 ]; then "$d/.venv/bin/pip" install -q -U "$@"
+  elif [ -f "$d/requirements.txt" ]; then "$d/.venv/bin/pip" install -q -U -r "$d/requirements.txt"; fi
+  [ -f "$d/$script" ]
+  launcher "$cmd" "exec '$d/.venv/bin/python' '$d/$script' \"\$@\""
+}
+gem_tool() { gem install --user-install -n "$BIN" --no-document "$1"; }
+
+go_lang() {
+  local v file sha
+  read -r v file sha < <(wget -qO- 'https://go.dev/dl/?mode=json' | python3 -I -c '
+import json, sys
+r = json.load(sys.stdin)[0]
+f = [f for f in r["files"] if f["os"] == "linux" and f["arch"] == sys.argv[1] and f["kind"] == "archive"][0]
+print(r["version"], f["filename"], f["sha256"])' $GOARCH)
+  [ -n "$sha" ]
+  if [ "$(cat "$STATE/versions/go" 2>/dev/null)" = "$v" ]; then return 0; fi
+  wget -nv -O "$STATE/tmp/$file" "https://go.dev/dl/$file"; echo "$sha  $STATE/tmp/$file" | sha256sum -c --quiet
+  rm -rf "$HOME/.local/go"; tar -C "$HOME/.local" -xzf "$STATE/tmp/$file"; rm -f "$STATE/tmp/$file"
+  ln -sf "$HOME/.local/go/bin/go" "$HOME/.local/go/bin/gofmt" "$BIN/"; echo "$v" > "$STATE/versions/go"
+}
+burp() {   # Burp updates itself, so this only installs it once
+  [ -x "$HOME/BurpSuite/BurpSuite" ] && return 0
+  wget -nv -O "$STATE/tmp/burp.sh" "https://portswigger.net/burp/releases/startdownload?product=desktop&type=$BURP"
+  sh "$STATE/tmp/burp.sh" -q -dir "$HOME/BurpSuite"; rm -f "$STATE/tmp/burp.sh"
+}
+pwndbg_()    { tree "$1" pwndbg; [ -x "$TOOLS/pwndbg/bin/pwndbg" ]; ln -sf "$TOOLS/pwndbg/bin/pwndbg" "$BIN/"; }
+jadx_()      { tree "$1" jadx; ln -sf "$TOOLS/jadx/bin/jadx" "$TOOLS/jadx/bin/jadx-gui" "$BIN/"; }
+cyberchef_() { tree "$1" cyberchef; ln -sf "$(cd "$TOOLS/cyberchef" && ls CyberChef_v*.html | head -1)" "$TOOLS/cyberchef/CyberChef.html"; }
+ghidra_()    { tree "$1" ghidra; launcher ghidra "exec '$TOOLS/ghidra/ghidraRun'"; }
+ghidra_native() {   # the release only has Intel files, so ARM64 builds its own
+  [ $GOARCH = amd64 ] && return 0
+  [ -d "$TOOLS/ghidra/Ghidra/Features/Decompiler/os/linux_arm_64" ] && return 0
+  cd "$TOOLS/ghidra/support/gradle"; sh ./gradlew --no-daemon buildNatives
+}
+john() {   # Ubuntu's package isn't the jumbo version, which has the *2john tools
+  clone https://github.com/openwall/john "$TOOLS/john"; cd "$TOOLS/john/src"
+  local v; v=$(git rev-parse HEAD); [ "$(cat "$STATE/versions/john" 2>/dev/null)" = "$v" ] && return 0
+  ./configure; make -s clean; make -sj"$(nproc)"
+  launcher john "exec '$TOOLS/john/run/john' \"\$@\""; echo "$v" > "$STATE/versions/john"
+}
+h2spacex()  { mkdir -p "$TOOLS/h2spacex"; python3 -m venv "$TOOLS/h2spacex/.venv"; "$TOOLS/h2spacex/.venv/bin/pip" install -q -U h2spacex; }
+responder() {
+  venv_tool responder lgandx/Responder Responder.py
+  launcher responder "case \"\$1\" in -h|--help|--version) s= ;; *) s=sudo ;; esac
+exec \$s '$TOOLS/Responder/.venv/bin/python' '$TOOLS/Responder/Responder.py' \"\$@\""
+}
+phpggc()    { clone https://github.com/ambionics/phpggc "$TOOLS/phpggc"; ln -sf "$TOOLS/phpggc/phpggc" "$BIN/"; }
+blutter()   { clone https://github.com/worawit/blutter "$TOOLS/blutter"; launcher blutter "exec python3 '$TOOLS/blutter/blutter.py' \"\$@\""; }
+defihacklabs() { clone https://github.com/SunWeb3Sec/DeFiHackLabs "$TOOLS/DeFiHackLabs"; cd "$TOOLS/DeFiHackLabs"; git submodule update -q --init --recursive --depth 1; }
+exploitdb() {
+  clone https://gitlab.com/exploit-database/exploitdb.git "$TOOLS/exploitdb"; ln -sf "$TOOLS/exploitdb/searchsploit" "$BIN/"
+  [ -e "$HOME/.searchsploit_rc" ] || sed -E "s#/opt/(exploit-database|exploitdb)#$TOOLS/exploitdb#g" "$TOOLS/exploitdb/.searchsploit_rc" > "$HOME/.searchsploit_rc"
+}
+assetnote() {   # the full set is about 15 GB of monthly copies, so take the manual lists and the newest month
+  local u=https://wordlists-cdn.assetnote.io/data d=$LISTS/assetnote month
+  mkdir -p "$d/manual" "$d/automated"
+  month=$(wget -qO- $u/automated/ | grep -oE '20[0-9]{2}_[0-9]{2}_[0-9]{2}' | sort -u | tail -1); [ -n "$month" ]
+  { wget -qO- $u/manual/    | grep -oE 'href="[^"/]+"'                  | cut -d'"' -f2 | sed 's/^/manual /'
+    wget -qO- $u/automated/ | grep -oE "href=\"[^\"/]*${month}[^\"/]*\"" | cut -d'"' -f2 | sed 's/^/automated /'
+  } | xargs -P 6 -L 1 bash -c 'wget -q -c -P "'"$d"'/$0" "'"$u"'/$0/$1"'
+}
+shell_path() {
+  local rc line='for d in "$HOME/.local/bin" "$HOME/go/bin"; do case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac; done'
+  if want zsh && [ ! -e "$HOME/.zshrc" ]; then
+    cat > "$HOME/.zshrc" <<'E'
+HISTFILE=~/.zsh_history HISTSIZE=50000 SAVEHIST=50000
+setopt share_history hist_ignore_all_dups hist_ignore_space auto_cd interactive_comments
+bindkey -e
+mkdir -p ~/.cache; autoload -Uz compinit && compinit -d ~/.cache/zcompdump
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Z}'
+# Up and down search your history for what you've already typed
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+zle -N up-line-or-beginning-search; zle -N down-line-or-beginning-search
+for k in '^[[A' '^[OA'; do bindkey "$k" up-line-or-beginning-search; done
+for k in '^[[B' '^[OB'; do bindkey "$k" down-line-or-beginning-search; done
+bindkey '^[[1;5C' forward-word; bindkey '^[[1;5D' backward-word; bindkey '^[[3~' delete-char
+alias ls='ls --color=auto' ll='ls -alh --color=auto' grep='grep --color=auto'
+[ -x /usr/bin/fzf ] && . <(fzf --zsh 2>/dev/null)     # Ctrl+R searches your history
+PROMPT='%F{magenta}%n@%m%f %F{cyan}%~%f %(?.%F{green}.%F{red})%#%f '
+# Suggestions from your history (right arrow accepts one), and colours as you type
+for f in autosuggestions syntax-highlighting; do
+  [ -r /usr/share/zsh-$f/zsh-$f.zsh ] && . /usr/share/zsh-$f/zsh-$f.zsh
+done
+E
+  fi
+  for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
+    [ ! -e "$rc" ] || grep -q '# hacking-lab' "$rc" || printf '\n# hacking-lab\n%s\n' "$line" >> "$rc"
+  done
+  launcher bloodhound "sudo docker compose -f /opt/bloodhound/docker-compose.yml up -d && echo 'Open http://127.0.0.1:8080. The first password is in: sudo docker compose -f /opt/bloodhound/docker-compose.yml logs bloodhound'"
+  launcher mobsf "echo 'Open http://127.0.0.1:8000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm -p 127.0.0.1:8000:8000 opensecurity/mobile-security-framework-mobsf:latest"
+}
+
+user_part() {
+  [ "$(id -u)" != 0 ] || { echo "Run this part without sudo."; exit 1; }
+  mkdir -p "$STATE"/{logs,tmp,api,versions} "$BIN" "$TOOLS" "$LISTS" "$HOME/go/bin"
+  exec 9> "$STATE/lock"; flock -n 9 || { echo "The setup is already running."; exit 1; }
+  rm -rf "$STATE"/tmp/*; : > "$STATE/status"; echo "START $(date '+%F %T')" >> "$STATE/status"
+  export PATH="$BIN:$HOME/.local/go/bin:$HOME/go/bin:$PATH"
+  run shell-path shell_path
+  [ "$MODE" = tools ] || run look look set
+
+  # Ready-made downloads. These don't need the Ubuntu packages, so they start right away.
+  ( POOL=8
+    for t in subfinder httpx katana nuclei; do bg $t release $t projectdiscovery/$t "_linux_$GOARCH\.zip$" bins $t; done
+    bg interactsh   release interactsh projectdiscovery/interactsh "^interactsh-client.*_linux_$GOARCH\.zip$" bins interactsh-client
+    bg pphack       release pphack edoardottt/pphack "_linux_$GOARCH\.zip$" bins pphack
+    bg ffuf         release ffuf ffuf/ffuf "_linux_$GOARCH\.tar\.gz$" bins ffuf
+    bg sj           release sj BishopFox/sj "_Linux_$UARCH\.tar\.gz$" bins sj
+    bg trufflehog   release trufflehog trufflesecurity/trufflehog "_linux_$GOARCH\.tar\.gz$" bins trufflehog
+    bg subjack      release subjack haccer/subjack "linux-$GOARCH$" raw "$BIN/subjack"
+    bg heimdall     release heimdall Jon-Becker/heimdall-rs "linux-$GOARCH$" raw "$BIN/heimdall"
+    bg dirsearch    release dirsearch maurosoria/dirsearch "linux-$XARCH-async$" raw "$BIN/dirsearch"
+    bg ligolo-proxy release ligolo-proxy nicocha30/ligolo-ng "proxy.*_linux_$GOARCH\.tar\.gz$" bins proxy:ligolo-proxy
+    bg ligolo-agent release ligolo-agent nicocha30/ligolo-ng "agent.*_linux_$GOARCH\.tar\.gz$" bins agent:ligolo-agent
+    bg foundry      release foundry foundry-rs/foundry "_linux_$GOARCH\.tar\.gz$" bins forge cast anvil chisel
+    for f in linpeas.sh winPEASany.exe winPEASx64.exe winPEASx86.exe winPEAS.bat; do
+      bg "peass-$f" release "peass-$f" peass-ng/PEASS-ng "^${f/./\\.}$" raw "$TOOLS/peass/$f"; done
+    for f in pspy64 pspy64s pspy32 pspy32s; do
+      bg $f release $f DominicBreuker/pspy "^$f$" raw "$TOOLS/pspy/$f"; done
+    bg go        go_lang
+    bg cyberchef release cyberchef gchq/CyberChef "\.zip$" cyberchef_
+    bg jadx      release jadx skylot/jadx "^jadx-[0-9.]+\.zip$" jadx_
+    bg ghidra    release ghidra NationalSecurityAgency/ghidra "^ghidra_.*\.zip$" ghidra_
+    bg pwndbg    release pwndbg pwndbg/pwndbg "^pwndbg_[0-9.]+_$UARCH-portable" pwndbg_
+    bg burp      burp
+    wait ) &
+  local downloads=$!
+
+  if [ -n "$LAB_WAIT_APT" ]; then until [ -e $APT_DONE ]; do sleep 2; done; fi
+
+  # Python tools, each in its own space
+  ( export POOL=4
+    run git-dumper pip_tool git-dumper git-dumper    # first one alone, so pipx can set itself up
+    while read -r cmd name spec; do bg "$cmd" pip_tool "$name" "$spec"; done <<'E'
+recollapse recollapse recollapse
+sqlmap sqlmap sqlmap
+gato-x gato-x gato-x
+badsecrets badsecrets badsecrets
+reset-tolkien reset-tolkien reset-tolkien
+schemathesis schemathesis schemathesis
+clairvoyance clairvoyance clairvoyance
+aura-inspector aura-inspector git+https://github.com/google/aura-inspector
+impacket impacket impacket
+certipy certipy-ad certipy-ad
+adidnsdump adidnsdump adidnsdump
+slither slither-analyzer slither-analyzer
+frida frida-tools frida-tools
+objection objection objection
+hermes-dec hermes-dec hermes-dec
+netexec netexec git+https://github.com/Pennyw0rth/NetExec
+E
+    wait ) &
+
+  # Tools that run from their own folder, and Ruby tools
+  ( POOL=4
+    bg ssrfmap       venv_tool ssrfmap swisskyrepo/SSRFmap ssrfmap.py dnslib dnspython flask requests tldextract
+    bg supplyshark   venv_tool supplyshark haccer/supplyshark supplyshark.py
+    bg malicious-pdf venv_tool malicious-pdf jonaslejon/malicious-pdf malicious-pdf.py
+    bg responder     responder
+    bg h2spacex      h2spacex
+    bg phpggc        phpggc
+    bg blutter       blutter
+    bg frida-scripts clone https://github.com/httptoolkit/frida-interception-and-unpinning "$TOOLS/frida-interception-and-unpinning"
+    bg evil-winrm    gem_tool evil-winrm
+    wait; run wpscan gem_tool wpscan
+    wait ) &
+
+  # Things that have to be built. One at a time, so a small VM doesn't run out of memory.
+  ( wait_for() { until grep -qE "^(OK|FAILED) $1 " "$STATE/status"; do sleep 1; done; }
+    wait_for go
+    for m in hakluke/hakoriginfinder denandz/sourcemapper assetnote/surf/cmd/surf; do
+      run "${m##*/}" go install -p 3 "github.com/$m@latest"; done
+    run john john
+    wait_for ghidra; run ghidra-native ghidra_native ) &
+
+  wait $downloads
+  [ "$MODE" = tools ] || run menu-first-pass build_menu       # so the lab is usable while the rest installs
+  wait
+
+  # The biggest downloads come last
+  ( POOL=3
+    bg payloadsallthethings clone https://github.com/swisskyrepo/PayloadsAllTheThings "$LISTS/PayloadsAllTheThings"
+    bg nuclei-templates     nuclei -update-templates
+    bg exploitdb            exploitdb
+    bg defihacklabs         defihacklabs
+    bg seclists             clone https://github.com/danielmiessler/SecLists "$LISTS/SecLists"
+    bg assetnote            assetnote
+    wait )
+  if [ -n "$LAB_WAIT_APT" ]; then
+    for _ in $(seq 360); do grep -q BIG-DONE $SYS/status 2>/dev/null && break; sleep 5; done
+  fi
+  [ "$MODE" = tools ] || run menu build_menu
+  check_tools
+  write_report
+  echo "ALL-DONE $(date '+%F %T')" >> "$STATE/status"
+}
+
+# ---------------------------------------------------------------------------
+# The Apps menu, sorted by category. Categories show in the order they appear here.
+# ---------------------------------------------------------------------------
+# Category | Name | What it opens | Description
+#   help CMD    a terminal with the tool's help, then a normal prompt
+#   run CMD     a terminal running the tool
+#   app CMD     a program with its own window
+#   open PATH   a folder, file or web page
+
+menu_entries() { cat <<'E'
+Recon|subfinder|help subfinder -h|Finds subdomains from public sources.
+Recon|httpx|help httpx -h|Checks which hosts are live and what they run.
+Recon|katana|help katana -h|Crawls a site to map its pages and endpoints.
+Recon|hakoriginfinder|help hakoriginfinder -h|Finds the real server behind a WAF or proxy, from a list of IP addresses.
+Recon|Nmap|help nmap --help|Finds open ports and what's running on them.
+Recon|subjack|help subjack -h|Finds subdomains that can be taken over.
+Web|Burp Suite|app ~/BurpSuite/BurpSuite|Reads, changes and replays web requests. Learn this one first.
+Web|dirsearch|help dirsearch -h|Finds hidden files and folders.
+Web|ffuf|help ffuf -h|Fuzzes parameters, virtual hosts and anything else in a request.
+Web|REcollapse|help recollapse -h|Generates odd characters that slip past input filters and WAFs.
+Web|nuclei|help nuclei -h|Scans for known bugs using community templates.
+Web|sqlmap|help sqlmap -h|Finds and exploits SQL injection.
+Web|Malicious PDF|help malicious-pdf -h|Makes test PDFs for upload forms, PDF converters and viewers.
+Web|interactsh|help interactsh-client -h|Catches DNS and HTTP callbacks, for finding blind bugs like SSRF and XXE.
+Web|surf|help surf -h|Filters a list of hosts down to the ones worth targeting through an SSRF.
+Web|SSRFmap|help ssrfmap -h|Tests and exploits SSRF from a saved Burp request.
+Web|pphack|help pphack -h|Scans for client-side prototype pollution.
+Web|Reset Tolkien|help reset-tolkien -h|Finds password reset tokens that are based on the time.
+Web|PHPGGC|help phpggc -h|Builds PHP deserialization payloads for common frameworks.
+Web|WPScan|help wpscan --help|Finds vulnerable WordPress plugins, themes and versions.
+Web|Juice Shop|open http://127.0.0.1:3000|A broken web store you run in your own lab.
+Code and APIs|git-dumper|help git-dumper -h|Downloads the source code from an exposed .git folder.
+Code and APIs|Sourcemapper|help sourcemapper -h|Rebuilds a site's original JavaScript files from an exposed source map.
+Code and APIs|TruffleHog|help trufflehog --help|Finds leaked keys and passwords in code, and checks if they still work.
+Code and APIs|supplyshark|help supplyshark -h|Finds unclaimed package names, npm scopes and domains that public code depends on.
+Code and APIs|sj|help sj -h|Takes an exposed Swagger file and checks each endpoint for weak authentication.
+Code and APIs|Gato-X|help gato-x -h|Finds GitHub Actions workflows that can be exploited.
+Code and APIs|badsecrets|help badsecrets -h|Checks if cookies and tokens were signed with a known or weak secret.
+Code and APIs|Schemathesis|help schemathesis --help|Sends odd inputs to an API to find crashes and skipped validation.
+Code and APIs|Clairvoyance|help clairvoyance -h|Recovers a GraphQL schema when introspection is turned off.
+Code and APIs|aura-inspector|help aura-inspector -h|Finds exposed records in Salesforce Experience Cloud sites.
+Exploitation|searchsploit|help searchsploit -h|Searches Exploit-DB from your terminal.
+Exploitation|Metasploit|run msfconsole|Exploits, payloads and listeners.
+Exploitation|linPEAS and winPEAS|open ~/tools/peass|Search Linux and Windows for ways to get root or admin.
+Exploitation|pspy|open ~/tools/pspy|Watches Linux processes and scheduled jobs without needing root.
+Passwords and Wordlists|hashcat|help hashcat --help|Cracks hashes fast, using your graphics card.
+Passwords and Wordlists|John the Ripper|help john --help|Cracks hashes, and pulls them out of zip files, SSH keys and more.
+Passwords and Wordlists|SecLists|open ~/wordlists/SecLists|Wordlists for paths, usernames, passwords and more.
+Passwords and Wordlists|Assetnote wordlists|open ~/wordlists/assetnote|Web wordlists for dirsearch and ffuf.
+Passwords and Wordlists|PayloadsAllTheThings|open ~/wordlists/PayloadsAllTheThings|Payloads and bypasses for every web bug class.
+Internal Networks|Impacket|help ls ~/.local/share/pipx/venvs/impacket/bin|Python scripts for working with Windows protocols.
+Internal Networks|NetExec|help nxc -h|Tests credentials and lists shares across many hosts.
+Internal Networks|BloodHound CE|run bloodhound|Draws the paths from the user you have to Domain Admin.
+Internal Networks|Evil-WinRM|help evil-winrm -h|Gives you a Windows shell when you have a password or hash.
+Internal Networks|Certipy|help certipy -h|Finds and abuses weak certificate services (AD CS).
+Internal Networks|Responder|help responder -h|Captures hashes from Windows name lookups on the network.
+Internal Networks|adidnsdump|help adidnsdump -h|Lists the internal DNS records, using any domain account.
+Internal Networks|ligolo-ng|help ligolo-proxy -h|Reaches networks behind a machine you've compromised, like a VPN.
+Reversing and Mobile|Ghidra|app ghidra|Turns compiled programs back into readable code.
+Reversing and Mobile|pwndbg|run pwndbg|Makes GDB far easier to read for exploit work.
+Reversing and Mobile|jadx|app jadx-gui|Turns Android apps back into Java.
+Reversing and Mobile|hermes-dec|help hbc-decompiler -h|Decompiles React Native apps built with Hermes.
+Reversing and Mobile|Blutter|help blutter -h|Reverses Flutter apps. Android arm64 only.
+Reversing and Mobile|MobSF|run mobsf|Scans Android and iOS apps and reports what it finds.
+Reversing and Mobile|Frida|help frida --help|Changes how an app behaves while it runs.
+Reversing and Mobile|Frida interception scripts|open ~/tools/frida-interception-and-unpinning|Ready-made Frida scripts that get past certificate pinning.
+Reversing and Mobile|Objection|help objection --help|Explores and tests mobile apps from your terminal, built on Frida.
+Smart Contracts|Foundry|help forge --help|Builds, tests and forks contracts.
+Smart Contracts|Slither|help slither --help|Checks Solidity and Vyper code for known problems.
+Smart Contracts|heimdall-rs|help heimdall --help|Decompiles contracts that have no published source.
+Smart Contracts|DeFiHackLabs|open ~/tools/DeFiHackLabs|Real DeFi hacks, rebuilt in Foundry so you can run and study them.
+Utilities|CyberChef|open ~/tools/cyberchef/CyberChef.html|Encodes, decodes and converts almost anything, in your browser.
+Utilities|tmux|run tmux|Many terminals in one window, and they keep running if you disconnect.
+E
+  # Only what was picked. The ones with their own window are under Ubuntu Apps.
+  want freerdp     && echo "Internal Networks|FreeRDP|help xfreerdp3 --help|Remote desktop into Windows machines."
+  want smbclient   && echo "Internal Networks|smbclient|help smbclient --help|Browses Windows file shares."
+  want proxychains && echo "Internal Networks|ProxyChains|help proxychains4 -h|Sends any tool through a proxy or a machine you've compromised."
+  want socat       && echo "Internal Networks|socat|help socat -h|Connects and forwards almost anything."
+  want fzf         && echo "Utilities|fzf|help fzf --help|Searches your history and files as you type."
+  want ripgrep     && echo "Utilities|ripgrep|help rg --help|Searches huge folders fast."
+  want rlwrap      && echo "Utilities|rlwrap|help rlwrap --help|Adds arrow keys and history to a basic shell."
+  want exiftool    && echo "Utilities|ExifTool|help exiftool -ver|Reads hidden details in photos and documents."
+  return 0
+}
+
+theme_files() {  # sets THEME to a folder with theme/ and wallpapers/: this repo if it's here, else a fresh download
+  THEME=$(dirname "$SELF"); [ ! -d "$THEME/theme/icons" ] || [ ! -e "$THEME/wallpapers/dot-field.jpg" ] || return 0
+  THEME=$STATE/repo; mkdir -p "$THEME"
+  [ -z "$(find "$THEME/.done" -mmin -60 2>/dev/null)" ] || return 0
+  local t; t=$(mktemp)
+  if curl -fsSL --retry 3 -o "$t" https://github.com/haccer/hacking-lab/archive/refs/heads/main.tar.gz &&
+     tar -xzf "$t" -C "$THEME" --strip-components=1 --wildcards '*/theme' '*/wallpapers/dot-field.jpg'; then touch "$THEME/.done"; fi
+  rm -f "$t"; [ -e "$THEME/.done" ]
+}
+
+build_menu() {
+  # The menu only hands lab-open a tool's short name. Anything starting with a dash would be
+  # read by Ubuntu's terminal launcher instead of the tool.
+  cat > "$BIN/lab-open" <<'E'
+#!/bin/bash
+# lab-open NAME   opens a tool from the Apps menu in a terminal
+export PATH="$HOME/.local/bin:$HOME/go/bin:$PATH"
+sh=$(getent passwd "$(id -un)" | cut -d: -f7); sh=${sh:-/bin/bash}
+IFS=$'\t' read -r _ kind name about cmd < <(grep -m1 "^$1"$'\t' "$HOME/.local/share/hacking-lab/menu.tsv")
+[ -n "$cmd" ] || { echo "There's no tool called '$1' in the menu."; exec "$sh"; }
+cd ~
+printf '\033]0;%s\007\033[1m%s\033[0m  %s\n\033[35m$\033[0m %s\n\n' "$name" "$name" "$about" "$cmd"
+if [ "$kind" = run ]; then eval "$cmd"
+else (cd "$(mktemp -d)" && eval "timeout 30 $cmd" < /dev/null 2>&1); fi
+echo; exec "$sh"
+E
+  chmod +x "$BIN/lab-open"
+  local table; table=$(mktemp); menu_entries > "$table"
+  export PATH="$BIN:$HOME/go/bin:$PATH" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+  theme_files || echo "Couldn't get the theme's icons, so the menu uses plain ones."
+  python3 -I - "$table" "$THEME/theme/icons" <<'PY'
+import ast, glob, os, re, shutil, subprocess, sys, zipfile
+home = os.path.expanduser("~")
+share = home + "/.local/share"
+apps, dirs, menus, icons, data = (share + "/applications", share + "/desktop-directories", home + "/.config/menus",
+                                  share + "/hacking-lab/icons", share + "/hacking-lab")
+for d in (apps, dirs, menus, icons):
+    os.makedirs(d, exist_ok=True)
+for f in glob.glob(apps + "/lab-*.desktop") + glob.glob(dirs + "/lab-*.directory") + [menus + "/applications-merged/hacking-lab.menu"]:
+    if os.path.exists(f):
+        os.remove(f)
+
+# One icon per category, from theme/icons
+order = ["Recon", "Web", "Code and APIs", "Exploitation", "Passwords and Wordlists", "Internal Networks",
+         "Reversing and Mobile", "Smart Contracts", "Utilities", "Ubuntu Apps"]
+slugify = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+icon_of = {}
+for cat in order:
+    icon_of[cat], drawn = f"{icons}/{slugify(cat)}.svg", f"{sys.argv[2]}/{slugify(cat)}.svg"
+    if os.path.exists(drawn):
+        shutil.copyfile(drawn, icon_of[cat])
+    elif not os.path.exists(icon_of[cat]):
+        icon_of[cat] = "utilities-terminal"      # Ubuntu's own icon, so the menu still works
+
+# Programs with their own window: the name their window goes by, so the dock knows which app it is,
+# and the icon inside their own files
+windows = {"Burp Suite": ("install4j-burp-StartBurp", "", ""),
+           "Ghidra": ("ghidra-Ghidra", "/tools/ghidra/Ghidra/Framework/Gui/lib/Gui.jar", "images/GhidraIcon256.png"),
+           "jadx": ("jadx-gui-JadxGUI", "/tools/jadx/lib/jadx-*-all.jar", "logos/jadx-logo.svg")}
+def own_icon(name, fallback):
+    _, jar, inside = windows.get(name, ("", "", ""))
+    try:
+        found = f"{icons}/{slugify(name)}{os.path.splitext(inside)[1]}"
+        data_ = zipfile.ZipFile(glob.glob(home + jar)[0]).read(inside)
+        open(found, "wb").write(data_)
+        return found
+    except (IndexError, KeyError, OSError, zipfile.BadZipFile):
+        return fallback
+
+q = lambda s: '"' + re.sub(r'(["`$\\])', r"\\\1", s).replace("%", "%%") + '"'
+folders, skipped, table = {}, [], []
+for line in open(sys.argv[1]):
+    cat, name, action, comment = line.rstrip("\n").split("|")
+    kind, typed = action.split(" ", 1)
+    cmd = [os.path.expanduser(c) for c in typed.split()]
+    if kind == "open":
+        ok = cmd[0].startswith("http") or os.path.exists(cmd[0])
+    else:
+        full = shutil.which(cmd[0]); cmd[0] = full or cmd[0]
+        ok = bool(full) and all(os.path.exists(c) for c in cmd[1:] if c.startswith("/"))
+    if not ok:
+        skipped.append(name); continue
+    slug, icon, term = slugify(name), icon_of[cat], "false"
+    if kind in ("help", "run"):
+        run, term = [home + "/.local/bin/lab-open", slug], "true"
+        table.append("\t".join((slug, kind, name, comment, typed)))
+    elif kind == "app":
+        run, icon = cmd, own_icon(name, icon)
+        for own in glob.glob(apps + "/install4j*BurpSuite*.desktop") if "Burp" in name else []:
+            txt = open(own).read(); m = re.search(r"^Icon=(.+)$", txt, re.M); icon = m[1] if m else icon
+            # ours replaces it, so it isn't listed twice in the menu or the dock
+            new = re.sub(r"^StartupWMClass=.*\n?", "", txt, flags=re.M).rstrip("\n") + "\n"
+            if "NoDisplay=" not in new:
+                new += "NoDisplay=true\n"
+            if new != txt:
+                open(own, "w").write(new)
+    else:
+        run = ["xdg-open"] + cmd
+    with open(f"{apps}/lab-{slug}.desktop", "w") as f:
+        f.write(f"[Desktop Entry]\nType=Application\nName={name}\nComment={comment}\nExec={' '.join(map(q, run))}\n"
+                f"Terminal={term}\nIcon={icon}\nCategories=X-HackingLab;X-HackingLab-{slugify(cat)};\n"
+                + (f"StartupWMClass={windows[name][0]}\n" if name in windows else ""))
+    folders.setdefault(cat, []).append(f"lab-{slug}.desktop")
+open(data + "/menu.tsv", "w").write("\n".join(table) + "\n")
+
+# The menu in the top bar: the lab's categories in order, then everything else under "Ubuntu Apps"
+cats = [c for c in order if c in folders] + ["Ubuntu Apps"]
+xml = ['<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"',
+       ' "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">', "<!-- Made by hacking-lab -->",
+       "<Menu>", "  <Name>Applications</Name>", "  <DefaultAppDirs/>", "  <DefaultDirectoryDirs/>"]
+for cat in cats:
+    with open(f"{dirs}/lab-{slugify(cat)}.directory", "w") as f:
+        f.write(f"[Desktop Entry]\nType=Directory\nName={cat}\nIcon={icon_of[cat]}\n")
+    rule = ("<Include><All/></Include><Exclude><Category>X-HackingLab</Category></Exclude>" if cat == "Ubuntu Apps"
+            else f"<Include><Category>X-HackingLab-{slugify(cat)}</Category></Include>")
+    xml.append(f"  <Menu><Name>{cat}</Name><Directory>lab-{slugify(cat)}.directory</Directory>{rule}</Menu>")
+xml += ["  <Layout>"] + [f"    <Menuname>{c}</Menuname>" for c in cats] + ["  </Layout>", "</Menu>", ""]
+target = menus + "/gnome-applications.menu"
+if os.path.exists(target) and "Made by hacking-lab" not in open(target).read():
+    os.rename(target, target + ".before-hacking-lab")
+open(target, "w").write("\n".join(xml))
+print("Menu:", sum(map(len, folders.values())), "entries. Not installed yet:", ", ".join(skipped) or "none")
+
+def get(schema, key):
+    r = subprocess.run(["gsettings", "get", schema, key], capture_output=True, text=True)
+    return ast.literal_eval(r.stdout.strip().replace("@as ", "")) if r.returncode == 0 else None
+def put(schema, key, value):
+    subprocess.run(["gsettings", "set", schema, key, str(value)], check=True)
+
+ext = get("org.gnome.shell", "enabled-extensions")
+if ext is None:
+    print("No GNOME desktop here, so only the menu files were written."); sys.exit()
+uid = "apps-menu@gnome-shell-extensions.gcampax.github.com"
+if uid not in ext:
+    put("org.gnome.shell", "enabled-extensions", ext + [uid])
+# The menu is the way in, so the app grid is left alone. This only clears what earlier versions put there.
+base = "org.gnome.desktop.app-folders"
+old = get(base, "folder-children")
+for fid in [c for c in old if c.startswith("lab-")]:
+    subprocess.run(["gsettings", "reset-recursively", f"{base}.folder:/org/gnome/desktop/app-folders/folders/{fid}/"])
+if any(c.startswith("lab-") for c in old):
+    put(base, "folder-children", [c for c in old if not c.startswith("lab-")])
+    subprocess.run(["gsettings", "reset", "org.gnome.shell", "app-picker-layout"])
+PY
+  local rc=$?; rm -f "$table"; return $rc
+}
+
+# ---------------------------------------------------------------------------
+# The look: wallpaper, dark mode, dock and terminal colours
+# ---------------------------------------------------------------------------
+
+look_settings() { cat <<E
+org.gnome.desktop.background picture-uri 'file://$PIC'
+org.gnome.desktop.background picture-uri-dark 'file://$PIC'
+org.gnome.desktop.background picture-options 'zoom'
+org.gnome.desktop.background primary-color '#070709'
+org.gnome.desktop.interface color-scheme 'prefer-dark'
+org.gnome.desktop.interface accent-color 'purple'
+org.gnome.desktop.interface gtk-theme 'Yaru-purple-dark'
+org.gnome.desktop.interface icon-theme 'Yaru-purple-dark'
+org.gnome.shell.extensions.dash-to-dock dock-position 'BOTTOM'
+org.gnome.shell.extensions.dash-to-dock extend-height false
+org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 44
+org.gnome.shell.extensions.dash-to-dock custom-background-color true
+org.gnome.shell.extensions.dash-to-dock background-color '#14141c'
+org.gnome.shell.extensions.dash-to-dock transparency-mode 'FIXED'
+org.gnome.shell.extensions.dash-to-dock background-opacity 0.7
+org.gnome.shell.extensions.dash-to-dock show-trash false
+org.gnome.shell.extensions.dash-to-dock show-mounts false
+org.gnome.shell.extensions.dash-to-dock show-show-apps-button false
+org.gnome.shell.extensions.ding show-home false
+org.gnome.shell favorite-apps ['$TERM_APP', 'firefox_firefox.desktop', 'lab-burp-suite.desktop', 'org.gnome.Nautilus.desktop']
+E
+}
+
+look() {  # look [set|force|reset]   "set" only does it once, so an update never undoes the user's own changes
+  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+  command -v gsettings > /dev/null || return 0
+  [ "$1" != set ] || [ ! -e "$STATE/look-done" ] || { echo "Already set once, so left alone."; return 0; }
+  PIC=$HOME/.local/share/backgrounds/hacking-lab.jpg TERM_APP=org.gnome.Ptyxis.desktop
+  command -v ptyxis > /dev/null || TERM_APP=org.gnome.Terminal.desktop
+  local schema key value id pals term icon
+  if [ "$1" != reset ]; then
+    theme_files || { echo "Couldn't download the theme."; return 1; }
+    mkdir -p "${PIC%/*}"; cp "$THEME/wallpapers/dot-field.jpg" "$PIC"
+  fi
+  while read -r schema key value; do
+    gsettings writable "$schema" "$key" > /dev/null 2>&1 || continue    # older Ubuntus don't have all of these
+    if [ "$1" = reset ]; then gsettings reset "$schema" "$key"; else gsettings set "$schema" "$key" "$value"; fi
+  done < <(look_settings)
+
+  # The terminal's icon: a copy of Ubuntu's entry for it, in the user's own folder, with ours in it
+  term=$HOME/.local/share/applications/$TERM_APP icon=$HOME/.local/share/hacking-lab/icons/terminal.svg
+  if [ ! -e "$term" ] || grep -q '^X-HackingLab=' "$term"; then
+    rm -f "$term"
+    if [ "$1" != reset ] && [ -e "/usr/share/applications/$TERM_APP" ]; then
+      mkdir -p "${term%/*}" "${icon%/*}"; cp "$THEME/theme/icons/terminal.svg" "$icon"
+      sed "s|^Icon=.*|Icon=$icon|; s|^\[Desktop Entry\]|&\nX-HackingLab=true|" "/usr/share/applications/$TERM_APP" > "$term"
+    fi
+  fi
+
+  if command -v ptyxis > /dev/null; then
+    pals=$HOME/.local/share/org.gnome.Ptyxis/palettes; mkdir -p "$pals"
+    [ "$1" = reset ] || cp "$THEME/theme/hacking-lab.palette" "$pals/"
+    id=$(gsettings get org.gnome.Ptyxis default-profile-uuid | tr -d "'")
+    if [ -z "$id" ]; then      # the terminal hasn't been opened yet, so it has no profile
+      id=$(tr -d - < /proc/sys/kernel/random/uuid)
+      gsettings set org.gnome.Ptyxis profile-uuids "['$id']"; gsettings set org.gnome.Ptyxis default-profile-uuid "$id"
+    fi
+    if [ "$1" = reset ]; then gsettings reset "org.gnome.Ptyxis.Profile:/org/gnome/Ptyxis/Profiles/$id/" palette
+    else gsettings set "org.gnome.Ptyxis.Profile:/org/gnome/Ptyxis/Profiles/$id/" palette hacking-lab; fi
+  fi
+  if [ "$1" = reset ]; then rm -f "$STATE/look-done"; echo "Back to Ubuntu's look."; else touch "$STATE/look-done"; echo "Look set."; fi
+}
+
+# ---------------------------------------------------------------------------
+# Results
+# ---------------------------------------------------------------------------
+
+check_tools() {  # opens every command line tool's help, to be sure it really starts
+  local cat name action rest dir; dir=$(mktemp -d); : > "$STATE/logs/check.log"
+  export PATH="$BIN:$HOME/go/bin:$PATH"
+  while IFS='|' read -r cat name action rest; do
+    case $action in
+      "help "*) action=${action#help } ;;
+      "run msfconsole") action="msfconsole --version" ;;
+      "run pwndbg") action="pwndbg --version" ;;
+      *) continue ;;
+    esac
+    while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+    ( cd "$dir"; out=$(eval "timeout 90 $action" < /dev/null 2>&1); rc=$?
+      if [ $rc = 124 ] || [ $rc = 126 ] || [ $rc = 127 ] || [ -z "$out" ] ||
+         grep -qE 'Traceback \(most|ModuleNotFoundError|cannot open shared object|Exec format error' <<< "$out"; then
+        echo "FAILED check: $name doesn't start" >> "$STATE/status"
+        printf '== %s (exit %s)\n%s\n' "$name" $rc "$(tail -5 <<< "$out")" >> "$STATE/logs/check.log"
+      else echo "OK check: $name" >> "$STATE/status"; fi ) &
+  done < <(menu_entries)
+  wait; rm -rf "$dir"
+  if want zsh && [ -x /usr/bin/zsh ]; then
+    if [ -n "$(zsh -ic 'command -v subfinder' 2>/dev/null)" ]
+    then echo "OK check: zsh" >> "$STATE/status"; else echo "FAILED check: zsh can't find the tools" >> "$STATE/status"; fi
+  fi
+  # and that a menu entry really gets a terminal to run lab-open
+  if [ "$MODE" = fresh ] && command -v xdg-terminal-exec > /dev/null; then
+    if xdg-terminal-exec --print-cmd "$BIN/lab-open" nmap 2>&1 | tr '\n' ' ' | grep -q 'lab-open nmap'
+    then echo "OK check: menu" >> "$STATE/status"; else echo "FAILED check: the menu can't open a terminal" >> "$STATE/status"; fi
+  fi
+}
+
+show_status() {
+  local all; all=$(cat "$STATE/status" $SYS/status 2>/dev/null)
+  echo "Worked: $(grep -c '^OK ' <<< "$all")   Failed: $(grep -c '^FAILED ' <<< "$all")"
+  grep '^FAILED ' <<< "$all"
+  if grep -q '^ALL-DONE' <<< "$all"; then echo "Finished."; else echo "Still running."; fi
+}
+write_report() {
+  { echo "# My hacking lab"; echo; echo "Last set up or updated: $(date '+%F %H:%M')"; echo
+    echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
+    echo "- Update everything: run \`setup.sh\` again, or ask your agent to update your hacking lab."
+    echo "- Juice Shop: http://127.0.0.1:3000. Start BloodHound with \`bloodhound\` and MobSF with \`mobsf\`."
+    if [ "$MODE" = fresh ]; then
+      echo "- Remove the menu: delete \`~/.local/share/applications/lab-*\` and \`~/.config/menus/gnome-applications.menu\`."
+      echo "- Go back to Ubuntu's wallpaper and theme: \`bash setup.sh --ubuntu-look\`."
+    fi
+    if want zsh; then
+      echo "- Your terminal uses zsh. To go back to bash: \`chsh -s /bin/bash\`, then log out and back in."
+    fi
+    echo; echo "## Didn't install"; echo
+    grep -h '^FAILED ' "$STATE/status" $SYS/status 2>/dev/null | sed 's/^FAILED /- /' | grep . || echo "Nothing. Everything worked."
+    echo; echo "Logs: \`~/.hacking-lab/logs\` and \`/var/log/hacking-lab\`"
+    echo; echo "## Versions"; echo
+    for f in "$STATE"/versions/*; do echo "- ${f##*/}: $(cut -c1-40 "$f")"; done
+    pipx list --short 2>/dev/null | sed 's/^/- /'
+  } > "$HOME/LAB.md"
+}
+
+everything() {
+  check_machine
+  local free; free=$(df --output=avail -BG "$HOME" | tail -1 | tr -dc 0-9)
+  [ "$free" -ge 25 ] || [ -e "$STATE/status" ] || { echo "This needs about 25 GB free. You have $free GB."; exit 1; }
+  if [ "$MODE" = fresh ]; then echo "Setting up a fresh hacking lab."; else echo "Installing only the tools."; fi
+  [ -z "$PICKS" ] || echo "With: $PICKS"
+  echo "Type your password once, and the rest runs by itself."
+  sudo -v || exit 1
+  mkdir -p "$STATE"; echo "$MODE" > "$STATE/mode"; echo "$PICKS" > "$STATE/packs"
+  LAB_WAIT_APT=1 setsid nohup bash "$SELF" --user > "$STATE/setup.log" 2>&1 < /dev/null &
+  sudo LAB_NOT_A_VM="$LAB_NOT_A_VM" LAB_MODE="$MODE" LAB_PICKS="$PICKS" bash "$SELF" --system
+  echo; echo "You can close this window now. The rest keeps installing by itself."
+  echo "To check on it: bash $SELF --status"; echo
+  while read -r line; do
+    echo "$line"; case $line in ALL-DONE*) break ;; esac
+  done < <(exec tail -n +1 -f "$STATE/status")
+  kill $! 2>/dev/null
+  show_status
+  if [ "$MODE" = fresh ]; then echo "Log out and back in to see the Apps menu in the top bar."
+  else echo "Open a new terminal, and the tools are ready to use."; fi
+}
+
+while :; do
+  case ${1:-} in
+    --fresh)  MODE=fresh; shift ;;
+    --tools)  MODE=tools; shift ;;
+    --with)   [ -n "${2:-}" ] || { echo "Say which packs, like: --with notes,network"; exit 1; }; pick "$2"; shift 2 ;;
+    --with=*) pick "${1#*=}"; shift ;;
+    *) break ;;
+  esac
+done
+case ${1:-} in
+  "")       everything ;;
+  --system) check_machine; system_part ;;
+  --big)    big_part ;;
+  --user)   check_machine; user_part ;;
+  --menu)   build_menu ;;
+  --look)   mkdir -p "$STATE"; look force ;;
+  --ubuntu-look) look reset ;;
+  --status) show_status ;;
+  *)        sed -n '2,28p' "$SELF"; exit 1 ;;
+esac
