@@ -78,7 +78,7 @@ Don't scan, attack or send requests to anything to test a tool.
 ## 4. Finish
 
 - Check that `~/LAB.md` in the VM is right. The script writes it.
-- For a fresh lab, tell the user to log out of the VM's desktop and back in. That's when the Apps menu appears in the top bar and zsh becomes the default shell. For tools only, tell them to open a new terminal.
+- For a fresh lab, tell the user to log out of the VM's desktop and back in. That's when the Apps menu appears in the top bar and zsh becomes the default shell. The script also says so in a message on the VM's desktop. Never log them out yourself. For tools only, tell them to open a new terminal.
 - Give a short summary: what works, what failed and why, and what's left for them. Suggest a snapshot named "lab ready".
 - If you worked over SSH, say that it's still on in the VM, that you need it for updates, and how to turn it off.
 - If you changed `setup.sh`, say what you fixed. Offer to help them send it to the project as a pull request.

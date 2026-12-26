@@ -560,6 +560,7 @@ E
   check_tools
   write_report
   echo "ALL-DONE $(date '+%F %T')" >> "$STATE/status"
+  login_note
 }
 
 # ---------------------------------------------------------------------------
@@ -905,6 +906,16 @@ show_status() {
   grep '^FAILED ' <<< "$all"
   if grep -q '^ALL-DONE' <<< "$all"; then echo "Finished."; else echo "Still running."; fi
 }
+login_note() {   # Ubuntu only loads a new top bar menu at login, so say it on the VM's own screen
+  local id=apps-menu@gnome-shell-extensions.gcampax.github.com
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+  [ "$MODE" = fresh ] && command -v notify-send > /dev/null && command -v gnome-extensions > /dev/null || return 0
+  pgrep -u "$(id -u)" -x gnome-shell > /dev/null && ! gnome-extensions info $id > /dev/null 2>&1 || return 0
+  # No button on it, because Ubuntu's own rules don't let notify-send have one
+  timeout 10 notify-send -u critical -a "Hacking Lab" "Your hacking lab is ready" \
+    "Log out and back in to get the Apps menu in the top bar."
+}
 write_report() {
   { echo "# My hacking lab"; echo; echo "Last set up or updated: $(date '+%F %H:%M')"; echo
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
@@ -938,7 +949,9 @@ everything() {
   LAB_WAIT_APT=1 setsid nohup bash "$SELF" --user > "$STATE/setup.log" 2>&1 < /dev/null &
   sudo LAB_NOT_A_VM="$LAB_NOT_A_VM" LAB_MODE="$MODE" LAB_PICKS="$PICKS" bash "$SELF" --system
   echo; echo "You can close this window now. The rest keeps installing by itself."
-  echo "To check on it: bash $SELF --status"; echo
+  echo "To check on it: bash $SELF --status"
+  [ "$MODE" = tools ] || echo "When it's finished, log out of the VM and back in. That's when the Apps menu appears."
+  echo
   while read -r line; do
     echo "$line"; case $line in ALL-DONE*) break ;; esac
   done < <(exec tail -n +1 -f "$STATE/status")
