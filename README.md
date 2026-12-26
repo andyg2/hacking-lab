@@ -271,6 +271,9 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 ## AI
 
+- [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp.
+- [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version.
+- [promptfoo](https://github.com/promptfoo/promptfoo) - Tests chatbots and AI agents for prompt injection, jailbreaks and data leaks.
 - [Trail of Bits skills](https://github.com/trailofbits/skills) - Security review and audit skills for Claude Code.
 
 ## Wordlists and payloads

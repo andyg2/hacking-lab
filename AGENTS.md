@@ -4,7 +4,7 @@ You are setting up an Ubuntu VM as a hacking lab, usually from the user's own co
 
 **Ask the two questions in step 1, then don't ask anything else.** Don't ask what the lab is for. After the questions, the user pastes one command and types the VM's password. You do the rest. Only stop for something in this document that says to stop.
 
-**Never change the user's AI agent.** Don't install skills, plugins, MCP servers or anything like them, on their computer or in the VM. If they want the Trail of Bits skills from `README.md`, they add them.
+**Never change the user's AI agent.** Don't install skills, plugins, MCP servers or anything like them, on their computer or in the VM. If they want the Trail of Bits skills or want to connect you to Burp or Ghidra over MCP, all in `README.md`, they add them.
 
 ## 1. Ask how they want it
 
@@ -86,7 +86,7 @@ Don't scan, attack or send requests to anything to test a tool.
 
 **Left for the user:**
 
-- **Burp Suite extensions:** HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp.
+- **Burp Suite extensions:** HUNT, HTTP Request Smuggler, CSPT, gRPC-Web Coder and MCP Server. They're added from inside Burp.
 - **Browser extension:** DOMLogger++.
 - **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
 - **Accounts, API keys and licenses:** WPScan and anything else that asks for one. The user signs up and enters their own keys.
