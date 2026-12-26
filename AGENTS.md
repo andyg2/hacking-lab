@@ -101,7 +101,7 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 - **pspy, linPEAS and winPEAS** run on the target, so they're only downloaded. pspy has no ARM64 build.
 - **hashcat:** a VM usually can't use the graphics card, so it's slow. Suggest installing it on the main computer as well.
 - **Docker** needs `sudo`. The user isn't added to the `docker` group, because that group works like root without a password.
-- **BloodHound CE and MobSF** are downloaded but not started, because they use a lot of memory. The `bloodhound` and `mobsf` commands start them.
+- **Nothing runs by default.** Juice Shop, BloodHound CE and MobSF are downloaded but not started, and Docker waits until something uses it. The `juice-shop`, `bloodhound` and `mobsf` commands start them. Never set a server or a container to start with the VM.
 - **The Apps menu:** entries call `lab-open` with only the tool's short name. Ubuntu's terminal launcher reads anything that starts with a dash as its own option, so never put a tool's options in a menu entry.
 - **Removing Ubuntu's extra apps:** some look optional but take the whole desktop with them. Removing Help (`yelp`), for example, also removes GNOME. The script simulates each removal first. Keep that check, and never remove packages by hand without one.
 

@@ -98,6 +98,25 @@ remove_bloat() {
   echo "Removed $removed"
 }
 
+# Ubuntu blocks the sandbox Burp's own browser needs. This is the fix Burp gives: a rule that allows it for that
+# one browser, so the sandbox stays on.
+burp_browser() {
+  local home f=/etc/apparmor.d/burpbrowser
+  [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] || return 0
+  home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6); [ -n "$home" ] || return 1
+  cat > $f <<E
+abi <abi/4.0>,
+include <tunables/global>
+
+profile burp-browser $home/BurpSuite/burpbrowser/*/chrome flags=(default_allow) {
+  userns,
+  include if exists <local/burpbrowser>
+}
+E
+  sync $f    # so a VM that's switched off right after this doesn't end up with an empty file
+  apparmor_parser -r $f && [ -s $f ]
+}
+
 system_part() {
   [ "$(id -u)" = 0 ] || { echo "Run: sudo bash setup.sh --system"; exit 1; }
   mkdir -p $SYS; : > $SYS/status; chmod 755 $SYS; rm -f $APT_DONE
@@ -139,6 +158,7 @@ system_part() {
   else echo "FAILED ubuntu-packages: ${failed[*]}" >> $SYS/status; fi
 
   say "Docker"
+  local had; had=$(command -v dockerd)
   (
     set -e; . /etc/os-release
     install -m 0755 -d /etc/apt/keyrings
@@ -150,6 +170,14 @@ system_part() {
     $apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   )
   if [ $? = 0 ]; then echo "OK docker"; else echo "FAILED docker"; fi >> $SYS/status
+  # Docker waits until something uses it, instead of starting with the VM. This is only done once, and never
+  # to a Docker that was here before a tools-only install.
+  if [ ! -e $SYS/docker-on-demand ] && { [ "$MODE" = fresh ] || [ -z "$had" ]; }; then
+    systemctl enable docker.socket && systemctl disable docker.service containerd.service && touch $SYS/docker-on-demand
+  fi
+
+  say "Burp's browser"
+  if burp_browser; then echo "OK burp-browser"; else echo "FAILED burp-browser"; fi >> $SYS/status
 
   if [ "$MODE" = fresh ]; then
     say "Removing apps you don't need here"
@@ -176,10 +204,9 @@ big_part() {
     ( set -e; "$@" ) > "$SYS/$n.log" 2>&1
     if [ $? = 0 ]; then echo "OK $n"; else echo "FAILED $n"; fi >> $SYS/status
   }
-  juice() {
+  juice() {      # only downloaded. The juice-shop command starts it.
+    docker rm -f juice-shop 2>/dev/null || true      # older versions of this script left it running
     docker pull -q bkimminich/juice-shop
-    docker rm -f juice-shop 2>/dev/null || true
-    docker run -d --name juice-shop --restart unless-stopped -p 127.0.0.1:3000:3000 bkimminich/juice-shop
   }
   metasploit() {
     local t; t=$(mktemp)
@@ -226,6 +253,8 @@ big_part() {
   step bloodhound bloodhound
   step mobsf docker pull -q opensecurity/mobile-security-framework-mobsf:latest
   step metasploit metasploit
+  # Nothing is left running, unless the user has a container open
+  if [ -e $SYS/docker-on-demand ] && [ -z "$(docker ps -q)" ]; then systemctl stop docker.service containerd.service; fi
   echo "BIG-DONE" >> $SYS/status
 }
 
@@ -343,9 +372,14 @@ print(r["version"], f["filename"], f["sha256"])' $GOARCH)
   ln -sf "$HOME/.local/go/bin/go" "$HOME/.local/go/bin/gofmt" "$BIN/"; echo "$v" > "$STATE/versions/go"
 }
 burp() {   # Burp updates itself, so this only installs it once
-  [ -x "$HOME/BurpSuite/BurpSuite" ] && return 0
+  [ -x "$HOME/BurpSuite/BurpSuite" ] && { burp_font; return; }
   wget -nv -O "$STATE/tmp/burp.sh" "https://portswigger.net/burp/releases/startdownload?product=desktop&type=$BURP"
   sh "$STATE/tmp/burp.sh" -q -dir "$HOME/BurpSuite"; rm -f "$STATE/tmp/burp.sh"
+  burp_font
+}
+burp_font() {   # Burp swaps Ubuntu's font for one that looks thin and uneven. This keeps Ubuntu's.
+  local f=$HOME/BurpSuite/user.vmoptions
+  grep -qs 'flatlaf.useUbuntuFont' "$f" || echo '-Dflatlaf.useUbuntuFont=true' >> "$f"
 }
 pwndbg_()    { tree "$1" pwndbg; [ -x "$TOOLS/pwndbg/bin/pwndbg" ]; ln -sf "$TOOLS/pwndbg/bin/pwndbg" "$BIN/"; }
 jadx_()      { tree "$1" jadx; ln -sf "$TOOLS/jadx/bin/jadx" "$TOOLS/jadx/bin/jadx-gui" "$BIN/"; }
@@ -411,7 +445,10 @@ E
   for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
     [ ! -e "$rc" ] || grep -q '# hacking-lab' "$rc" || printf '\n# hacking-lab\n%s\n' "$line" >> "$rc"
   done
-  launcher bloodhound "sudo docker compose -f /opt/bloodhound/docker-compose.yml up -d && echo 'Open http://127.0.0.1:8080. The first password is in: sudo docker compose -f /opt/bloodhound/docker-compose.yml logs bloodhound'"
+  launcher juice-shop "echo 'Open http://127.0.0.1:3000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm --init --name juice-shop -p 127.0.0.1:3000:3000 bkimminich/juice-shop"
+  launcher bloodhound "c='sudo docker compose -f /opt/bloodhound/docker-compose.yml'
+if [ \"\$1\" = stop ]; then exec \$c stop; fi
+\$c up -d && echo 'Open http://127.0.0.1:8080. To stop it: bloodhound stop' && echo \"The first password is in: \$c logs bloodhound\""
   launcher mobsf "echo 'Open http://127.0.0.1:8000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm -p 127.0.0.1:8000:8000 opensecurity/mobile-security-framework-mobsf:latest"
 }
 
@@ -550,7 +587,7 @@ Web|pphack|help pphack -h|Scans for client-side prototype pollution.
 Web|Reset Tolkien|help reset-tolkien -h|Finds password reset tokens that are based on the time.
 Web|PHPGGC|help phpggc -h|Builds PHP deserialization payloads for common frameworks.
 Web|WPScan|help wpscan --help|Finds vulnerable WordPress plugins, themes and versions.
-Web|Juice Shop|open http://127.0.0.1:3000|A broken web store you run in your own lab.
+Web|Juice Shop|run juice-shop|A broken web store you run in your own lab.
 Code and APIs|git-dumper|help git-dumper -h|Downloads the source code from an exposed .git folder.
 Code and APIs|Sourcemapper|help sourcemapper -h|Rebuilds a site's original JavaScript files from an exposed source map.
 Code and APIs|TruffleHog|help trufflehog --help|Finds leaked keys and passwords in code, and checks if they still work.
@@ -865,7 +902,7 @@ write_report() {
   { echo "# My hacking lab"; echo; echo "Last set up or updated: $(date '+%F %H:%M')"; echo
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
     echo "- Update everything: run \`setup.sh\` again, or ask your agent to update your hacking lab."
-    echo "- Juice Shop: http://127.0.0.1:3000. Start BloodHound with \`bloodhound\` and MobSF with \`mobsf\`."
+    echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\` or \`mobsf\`. Stop BloodHound with \`bloodhound stop\`, and the other two with Ctrl+C."
     if [ "$MODE" = fresh ]; then
       echo "- Remove the menu: delete \`~/.local/share/applications/lab-*\` and \`~/.config/menus/gnome-applications.menu\`."
       echo "- Go back to Ubuntu's wallpaper and theme: \`bash setup.sh --ubuntu-look\`."
