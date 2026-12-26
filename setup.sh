@@ -436,11 +436,16 @@ bindkey '^[[1;5C' forward-word; bindkey '^[[1;5D' backward-word; bindkey '^[[3~'
 alias ls='ls --color=auto' ll='ls -alh --color=auto' grep='grep --color=auto'
 [ -x /usr/bin/fzf ] && . <(fzf --zsh 2>/dev/null)     # Ctrl+R searches your history
 PROMPT='%F{magenta}%n@%m%f %F{cyan}%~%f %(?.%F{green}.%F{red})%#%f '
+precmd() { print -Pn '\e]0;%n@%m: %~\a' }     # the window's title
 # Suggestions from your history (right arrow accepts one), and colours as you type
 for f in autosuggestions syntax-highlighting; do
   [ -r /usr/share/zsh-$f/zsh-$f.zsh ] && . /usr/share/zsh-$f/zsh-$f.zsh
 done
 E
+  fi
+  # Labs set up before the title line was added get it too, if they still have our prompt
+  if grep -qs '^PROMPT=.%F{magenta}%n@%m%f %F{cyan}' "$HOME/.zshrc" && ! grep -q 'precmd' "$HOME/.zshrc"; then
+    sed -i "/^PROMPT=.%F{magenta}/a precmd() { print -Pn '\\\\e]0;%n@%m: %~\\\\a' }     # the window's title" "$HOME/.zshrc"
   fi
   for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
     [ ! -e "$rc" ] || grep -q '# hacking-lab' "$rc" || printf '\n# hacking-lab\n%s\n' "$line" >> "$rc"
@@ -667,7 +672,8 @@ cd ~
 printf '\033]0;%s\007\033[1m%s\033[0m  %s\n\033[35m$\033[0m %s\n\n' "$name" "$name" "$about" "$cmd"
 if [ "$kind" = run ]; then eval "$cmd"
 else (cd "$(mktemp -d)" && eval "timeout 30 $cmd" < /dev/null 2>&1); fi
-echo; exec "$sh"
+# Put the title back, because Ubuntu's terminal remembers it for the next window
+printf '\033]0;%s@%s: ~\007\n' "$(id -un)" "$(hostname)"; exec "$sh"
 E
   chmod +x "$BIN/lab-open"
   local table; table=$(mktemp); menu_entries > "$table"
