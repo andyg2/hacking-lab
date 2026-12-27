@@ -213,7 +213,7 @@ system_part() {
     bind9-dnsutils openvpn pipx python3-venv python3-dev python3-pip build-essential pkg-config
     cmake ninja-build cargo rustc libssl-dev zlib1g-dev libgmp-dev libpcap-dev libbz2-dev libffi-dev
     libkrb5-dev libreadline-dev libyaml-dev libcurl4-openssl-dev libicu-dev libcapstone-dev
-    python3-pyelftools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap wireshark hashcat
+    python3-pyelftools python3-pwntools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap wireshark hashcat
     pocl-opencl-icd krb5-user adb bubblewrap $helper"
   # Wireshark's package asks if its "wireshark" group may capture traffic. Without that, it only works as root.
   # A Wireshark that was already here keeps its own setting.
@@ -846,6 +846,7 @@ Cloud|Pacu|help pacu --help|Attacks AWS accounts, with modules for each step.
 Cloud|AzureHound|help azurehound --help|Collects Azure and Entra ID data for BloodHound.
 Reversing and Mobile|Ghidra|app ghidra|Turns compiled programs back into readable code.
 Reversing and Mobile|pwndbg|run pwndbg|Makes GDB far easier to read for exploit work.
+Reversing and Mobile|pwntools|help pwn --help|Writes exploits in Python. Start a script with: from pwn import *
 Reversing and Mobile|jadx|app jadx-gui|Turns Android apps back into Java.
 Reversing and Mobile|hermes-dec|help hbc-decompiler -h|Decompiles React Native apps built with Hermes.
 Reversing and Mobile|Blutter|help blutter -h|Reverses Flutter apps. Android arm64 only.

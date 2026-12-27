@@ -333,6 +333,7 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 - [Ghidra](https://github.com/NationalSecurityAgency/ghidra) - Turns compiled programs back into readable code.
 - [pwndbg](https://github.com/pwndbg/pwndbg) - Makes GDB far easier to read for exploit work.
+- [pwntools](https://github.com/Gallopsled/pwntools) - Writes exploits in Python. Start your script with `from pwn import *`.
 - [jadx](https://github.com/skylot/jadx) - Turns Android apps back into Java.
 - [hermes-dec](https://github.com/P1sec/hermes-dec) - Decompiles React Native apps built with Hermes, where jadx can't read the main code.
 - [Blutter](https://github.com/worawit/blutter) - Reverses Flutter apps. Android arm64 only.
