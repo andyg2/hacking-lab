@@ -23,6 +23,7 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
   - [With an AI agent](#with-an-ai-agent)
   - [With the script](#with-the-script)
   - [Update it or change it](#update-it-or-change-it)
+  - [Built-in protection](#built-in-protection)
 - [What a fresh lab looks like](#what-a-fresh-lab-looks-like)
 - [Everyday tools](#everyday-tools)
 - [Bug bounty and web](#bug-bounty-and-web)
@@ -40,6 +41,7 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
   - [Password cracking](#password-cracking)
   - [Pivoting](#pivoting)
 - [Active Directory and red team](#active-directory-and-red-team)
+- [Cloud](#cloud)
 - [Reversing and mobile](#reversing-and-mobile)
 - [AI](#ai)
 - [Wordlists and payloads](#wordlists-and-payloads)
@@ -50,7 +52,7 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 ## Build the VM
 
 1. Install a VM app: [UTM](https://mac.getutm.app) or [VMware Fusion](https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion) on a Mac, or [VirtualBox](https://www.virtualbox.org/wiki/Downloads) on Windows.
-2. Install [Ubuntu 26.04 LTS](https://ubuntu.com/download/desktop) in it. On an Apple Silicon Mac, get the ARM64 version. Give the VM at least 50 GB of disk and 6 GB of memory. The full lab takes about 19 GB.
+2. Install [Ubuntu 26.04 LTS](https://ubuntu.com/download/desktop) in it. On an Apple Silicon Mac, get the ARM64 version. Give the VM at least 50 GB of disk and 6 GB of memory. The full lab takes about 21 GB.
 3. Take a snapshot before you install anything else. If you break something, you go back to it.
 
 Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
@@ -62,7 +64,7 @@ You don't have to install all of this by hand. [setup.sh](setup.sh) installs the
 There are two ways to set it up:
 
 - **Fresh lab** - Best for a new VM. You get every tool, plus an Apps menu sorted by category like Kali's, zsh, a wallpaper, a dark theme, scrolling that moves the way a Mac's does, and a Firefox that opens straight to a homepage with the links you'll use most. It also removes apps you don't need in a lab, like the office suite, email, music and games. [See what it looks like](#what-a-fresh-lab-looks-like).
-- **Tools only** - Installs every tool and leaves the rest of your Ubuntu alone.
+- **Tools only** - Installs every tool, turns on [Safe Chain](#built-in-protection) in your terminal, and leaves the rest of your Ubuntu alone.
 
 You can add any of these packs to either one:
 
@@ -131,6 +133,37 @@ When it's done, `LAB.md` in the VM's home folder lists what was installed. If yo
 | `bash setup.sh --look` | Sets the wallpaper and theme again. |
 | `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper, theme and scrolling. |
 
+### Built-in protection
+
+Hackers get hacked too. The usual way in is a package with malware in it, or an exploit that attacks whoever runs it. Both setups come with two tools for that.
+
+**[Safe Chain](https://github.com/AikidoSec/safe-chain) checks what you install.** It's made by Aikido, and it's already on. Use pip, npm and similar tools in your terminal like you normally would. It blocks packages with known malware, and holds back anything less than two days old, because most bad packages are caught by then.
+
+| Command | What it does |
+| --- | --- |
+| `pip safe-chain-verify` | Checks that it's on. |
+| `safe-chain teardown` | Turns it off. |
+| `safe-chain setup` | Turns it back on. |
+
+**`sandbox` runs code you don't trust.** Use it for an exploit you just downloaded, or a script a stranger sent you. The code only sees the folder you're in. It can't read your other files or your keys, and it has no internet.
+
+```bash
+cd ~/Downloads/some-exploit
+sandbox python3 exploit.py                    # no internet
+sandbox --net python3 exploit.py 10.10.10.5   # when it has to reach a target
+sandbox                                       # opens a shell in there
+```
+
+| Safe Chain blocks a bad package | A script looks for keys in the sandbox |
+| --- | --- |
+| ![Safe Chain stopping the install of its makers' test package, which is marked as malware](assets/screenshots/safe-chain.webp) | ![A script in the sandbox that looks for private keys, finds nothing and has no internet](assets/screenshots/sandbox.webp) |
+
+**The setup is careful too:**
+
+- **Official installs.** Every tool comes from its own makers, the way they say to install it. You get the newest version each time.
+- **Straight from the repo when it's behind.** Some tools go months without a new release while the code keeps improving. For those, like Impacket and nuclei, you get the current code from their repo.
+- **Two days for packages.** Python, Ruby and npm packages have to be public for two days before the setup uses them.
+
 ## What a fresh lab looks like
 
 The hacking tools are in the Apps menu in the top bar, sorted by what they're for. Click a command line tool and a terminal opens with its help, ready for you to type.
@@ -139,7 +172,7 @@ The hacking tools are in the Apps menu in the top bar, sorted by what they're fo
 | --- | --- |
 | ![The Reversing and Mobile menu beside pwndbg, which shows both strings being compared](assets/screenshots/reversing.webp) | ![badsecrets reporting the known secret behind a JSON Web Token](assets/screenshots/weak-secrets.webp) |
 
-Firefox opens on this page. Paste in something you found, like a hash or a token, and it tells you what it is. Below that are links to bug bounty sites, practice labs and cheat sheets.
+Firefox opens on this page. Paste in something you found, like a hash, a token or a leaked key, and it tells you what it is. Below that are links to bug bounty sites, practice labs and cheat sheets.
 
 ![Firefox on the lab's homepage, with a search box that asks what you found and six columns of links](assets/screenshots/homepage.webp)
 
@@ -187,8 +220,13 @@ It comes with these [wallpapers](wallpapers), all 4K, and starts with the first 
 - [sqlmap](https://github.com/sqlmapproject/sqlmap) - Finds and exploits SQL injection. Not allowed in the OSCP exam.
 - [git-dumper](https://github.com/arthaud/git-dumper) - Downloads the source code from an exposed `.git` folder.
 - [Sourcemapper](https://github.com/denandz/sourcemapper) - Rebuilds a site's original JavaScript files from an exposed source map.
+- [jsluice](https://github.com/BishopFox/jsluice) - Pulls links, paths and secrets out of JavaScript files.
 - [TruffleHog](https://github.com/trufflesecurity/trufflehog) - Finds leaked keys and passwords in code, and checks if they still work.
+- [Titus](https://github.com/praetorian-inc/titus) - Finds leaked keys and passwords in files and code. Its Burp extension spots them while you browse, and it's ready to add from `~/tools/titus`.
+- [Vespasian](https://github.com/praetorian-inc/vespasian) - Maps a site's API from its traffic, even when there are no docs for it. It reads Burp exports too. For a target on a private address, like a Hack The Box machine, add `--dangerous-allow-private`.
+- [Hadrian](https://github.com/praetorian-inc/hadrian) - Checks if one user can reach another user's data through an API. Give it the API's docs, or Vespasian's map with a `security` line added to each endpoint that needs a login. It sends real write and delete requests, and `--dry-run` shows what it would test first.
 - [Malicious PDF](https://github.com/jonaslejon/malicious-pdf) - Makes test PDFs for upload forms, PDF converters and viewers.
+- [Semgrep](https://github.com/semgrep/semgrep) - Searches source code for bugs. It comes with [Trail of Bits' rules](https://github.com/trailofbits/semgrep-rules): `semgrep --config ~/tools/semgrep-rules .`
 
 ### Takeovers and supply chain
 
@@ -224,6 +262,7 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 - [gRPC-Web Coder](https://github.com/nxenon/grpc-pentest-suite) - **gRPC-Web.** A Burp extension that makes the traffic readable without the `.proto` files.
 - [firepwn](https://github.com/0xbigshaq/firepwn-tool) - **Firebase.** A web page you run yourself to check what a project's security rules let you read, write and delete.
 - [aura-inspector](https://github.com/google/aura-inspector) - **Salesforce.** Finds exposed records in Experience Cloud sites.
+- [snowpick](https://github.com/BishopFox/snowpick) - **ServiceNow.** Finds data that a site shows to anyone.
 - [WPScan](https://github.com/wpscanteam/wpscan) - **WordPress.** Finds vulnerable plugins, themes and versions. Needs a free API token for the vulnerability data.
 
 ## Smart contracts (EVM)
@@ -257,6 +296,7 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 ## Active Directory and red team
 
+- [Sliver](https://github.com/BishopFox/sliver) - Controls the machines you've gained access to from one place (C2). Works with Windows, macOS and Linux.
 - [Impacket](https://github.com/fortra/impacket) - Python scripts for working with Windows protocols.
 - [NetExec](https://github.com/Pennyw0rth/NetExec) - Tests credentials and lists shares across many hosts. It replaced CrackMapExec.
 - [BloodHound CE](https://github.com/SpecterOps/BloodHound) - Draws the paths from the user you have to Domain Admin.
@@ -264,6 +304,16 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 - [Certipy](https://github.com/ly4k/Certipy) - Finds and abuses weak certificate services (AD CS).
 - [Responder](https://github.com/lgandx/Responder) - Captures hashes from Windows name lookups on the network.
 - [adidnsdump](https://github.com/dirkjanm/adidnsdump) - Lists the internal DNS records, using any domain account.
+- [Coercer](https://github.com/p0dalirius/Coercer) - Makes a Windows server log in to your machine, so you can relay it.
+- [krbrelayx](https://github.com/dirkjanm/krbrelayx) - Relays Kerberos logins, and abuses unconstrained delegation.
+- [MANSPIDER](https://github.com/blacklanternsecurity/MANSPIDER) - Searches file shares across a network for passwords and other sensitive data.
+- [SCCMHunter](https://github.com/garrettfoster13/sccmhunter) - Finds and attacks SCCM, which companies use to manage their Windows machines.
+
+## Cloud
+
+- [CloudFox](https://github.com/BishopFox/cloudfox) - Shows what an attacker could reach in an AWS, Azure or Google Cloud account.
+- [Pacu](https://github.com/RhinoSecurityLabs/pacu) - Attacks AWS accounts, with modules for each step.
+- [AzureHound](https://github.com/SpecterOps/AzureHound) - Collects Azure and Entra ID data for BloodHound.
 
 ## Reversing and mobile
 
@@ -318,6 +368,11 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 **Active Directory**
 
 - [GOAD](https://github.com/Orange-Cyberdefense/GOAD) - A vulnerable Active Directory network you build yourself.
+
+**Cloud**
+
+- [CloudGoat](https://github.com/RhinoSecurityLabs/cloudgoat) - Sets up vulnerable AWS scenarios in your own account.
+- [CloudFoxable](https://github.com/BishopFox/cloudfoxable) - AWS challenges to go with CloudFox, in your own account.
 
 **Smart contracts**
 

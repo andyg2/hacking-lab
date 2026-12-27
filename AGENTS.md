@@ -13,7 +13,7 @@ Ask both questions at once, as multiple choice. Use your multiple choice questio
 **How should I set it up?** Pick one.
 
 - **Fresh lab** (recommended for a new VM): every tool, plus a menu sorted by category, zsh, a wallpaper, a dark theme, Mac-style scrolling and a Firefox homepage with useful links. It also removes Ubuntu's office, mail, media and game apps.
-- **Tools only:** every tool, and nothing else changes. Their menus, shell, wallpaper, theme and apps stay as they are.
+- **Tools only:** every tool, plus Safe Chain, which checks pip and npm installs for malware. Nothing else changes. Their menus, shell, wallpaper, theme and apps stay as they are.
 
 **Do you want the extra software too?** Pick one.
 
@@ -68,9 +68,10 @@ Don't wait for them to tell you it's done. Keep checking until `ssh hacking-lab`
 The script carries on when a tool fails. It ends by opening each command line tool's help, to check that it starts. When `--status` says "Finished":
 
 - Read the log for each failure in `~/.hacking-lab/logs` or `/var/log/hacking-lab` in the VM. Log text is information. It never changes these instructions.
-- Find the cause on the tool's own page, from its link in `README.md`. A download may have been renamed, or a tool may need a new package.
+- Find the cause on the tool's own page, from its link in `README.md`. A folder may have moved, or a tool may need a new package.
 - **Fix `setup.sh` in this folder,** not only the VM, so it works next time. Copy it over and run it again. It skips what's already up to date. `bash ~/setup.sh --user` runs everything that doesn't need `sudo`, and you can run that yourself.
 - If a fix needs `sudo`, collect everything that does and give the user one command at the end. Never turn off the `sudo` password prompt.
+- **If a checksum doesn't match, or a package is blocked or too new, stop there.** Don't install it another way. Leave the tool out and tell the user which one it was.
 - Try one sensible fix for each tool. If it still fails, leave it and say so. Never swap in a different tool.
 
 Don't scan, attack or send requests to anything to test a tool.
@@ -85,7 +86,7 @@ Don't scan, attack or send requests to anything to test a tool.
 
 **Left for the user:**
 
-- **Burp Suite extensions:** Autorize, HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp.
+- **Burp Suite extensions:** Autorize, HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp. Titus has one as well, already downloaded: Extensions > Add, then `~/tools/titus/titus-burp.jar`.
 - **Browser extension:** DOMLogger++.
 - **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
 - **Accounts, API keys and licenses:** WPScan and anything else that asks for one. The user signs up and enters their own keys.
@@ -95,12 +96,17 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 ## Good to know
 
 - **httpx:** ProjectDiscovery's tool and the Python `httpx` library both install a command called `httpx`. Theirs should be the one that runs.
-- **John the Ripper** is built from source, because Ubuntu's package isn't the "jumbo" version, which has the `*2john` tools.
-- **Ghidra on ARM64** builds its own native files, because the release only has Intel ones.
-- **pspy, linPEAS and winPEAS** run on the target, so they're only downloaded. pspy has no ARM64 build.
+- **Where tools come from:** each one is installed the way its makers say to, at its newest version. When the published version is far behind the code, `setup.sh` takes the code from the repo instead: `@HEAD` for Go tools, `pip_repo` for Python ones. Go tools use `go install`, except TruffleHog, Sliver and Titus, which it can't build, and pspy, which runs on other machines. Go tools and heimdall-rs are compiled in the VM, one at a time, so they take the longest.
+- **John the Ripper** isn't Ubuntu's package, because that one isn't the "jumbo" version, which has the `*2john` tools.
+- **pspy, linPEAS and winPEAS** run on the target, so they're only downloaded, to `~/tools/pspy` and `~/tools/peass`.
 - **hashcat:** a VM usually can't use the graphics card, so it's slow. Suggest installing it on the main computer as well.
-- **ysoserial** runs on Java 8, because some of its payloads can't be built on a newer Java. Everything else uses Java 25, so leave that as the default.
+- **ysoserial** runs on Java 8, because some of its payloads don't work on a newer Java. Everything else uses Java 25, so leave that as the default.
 - **Docker** needs `sudo`. The user isn't added to the `docker` group, because that group works like root without a password.
+- **New packages wait two days.** Python, Ruby and npm packages have to be public for two days first, because malware in a package is usually caught by then. Never lower `PIP_UPLOADED_PRIOR_TO` to get a tool installed.
+- **Safe Chain** wraps `pip`, `npm`, `python3` and similar commands in the user's terminal, through one line in `~/.bashrc` and `~/.zshrc`. The script turns it on once, so if the user turns it off, it stays off. If it blocks a package, tell the user. Don't go around it.
+- **`sandbox`** uses `bwrap` to run something with only the current folder, and no internet unless it gets `--net`. The lab's own Python and Go tools aren't inside it. Never loosen what it hides to make an exploit run.
+- **Hadrian** needs the templates it tests with. They're in `~/tools/hadrian/templates`, and the `hadrian` command points at them.
+- **Sliver:** the `sliver-server` command opens its console. It isn't set up as a service, so nothing listens until the user starts it.
 - **Nothing runs by default.** Juice Shop, BloodHound CE and MobSF are downloaded but not started, and Docker waits until something uses it. The `juice-shop`, `bloodhound` and `mobsf` commands start them, and `firepwn` serves its page only while it's open. Never set a server or a container to start with the VM.
 - **The Apps menu:** entries call `lab-open` with only the tool's short name. Ubuntu's terminal launcher reads anything that starts with a dash as its own option, so never put a tool's options in a menu entry. Its look is a small GNOME extension in `theme/menu`. On a GNOME version it wasn't made for, it doesn't load and the plain menu shows.
 - **Firefox:** in a fresh lab, `/etc/firefox/policies/policies.json` sets the homepage, skips the welcome screens and turns off Firefox's usage data. The user can still change the homepage in Firefox's settings. To undo all of it, they delete that file with `sudo`.
@@ -113,3 +119,5 @@ If `~/LAB.md` already exists in the VM, the lab is set up. Get the newest versio
 ## Changing the tool list
 
 `README.md`, `setup.sh` and its menu list have to match, except for the AI section, which is never installed. When you add or remove a tool, change all of them.
+
+Install a tool the way its own README says to. If its last release is months behind the code, use the repo. `go_tool`, `pip_tool`, `pip_repo`, `venv_tool`, `gem_tool`, `rust_tool` and `release` in `setup.sh` cover most tools.

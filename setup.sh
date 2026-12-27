@@ -23,8 +23,8 @@
 #   bash setup.sh --look          Set the wallpaper and theme again.
 #   bash setup.sh --ubuntu-look   Go back to Ubuntu's wallpaper and theme.
 #
-# Run it again at any time to update. Releases are looked up when it runs,
-# so there are no version numbers to maintain in here.
+# Run it again at any time to update. Each tool is installed the way its makers say to, and always the newest version,
+# so there are no version numbers to maintain. Tools whose published version is far behind come straight from their repo.
 # Logs: ~/.hacking-lab/logs and /var/log/hacking-lab
 
 SELF=$(readlink -f "$0")
@@ -34,6 +34,8 @@ STATE=$HOME/.hacking-lab
 BIN=$HOME/.local/bin
 TOOLS=$HOME/tools
 LISTS=$HOME/wordlists
+CACHE=$STATE/tmp/cache     # what the builds download. It's removed when they're done.
+GH=https://github.com
 MODE=${LAB_MODE:-$(cat "$STATE/mode" 2>/dev/null)}; MODE=${MODE:-fresh}    # fresh or tools
 PICKS=${LAB_PICKS-$(cat "$STATE/packs" 2>/dev/null)}                       # optional software
 
@@ -55,12 +57,51 @@ pick() {  # pick NAME,NAME...   adds packs or single tools to what's already pic
 }
 
 case $(uname -m) in
-  x86_64)        GOARCH=amd64 UARCH=x86_64 XARCH=x64   BURP=linux ;;
-  aarch64|arm64) GOARCH=arm64 UARCH=arm64  XARCH=arm64 BURP=linuxarm64 ;;
+  x86_64)        GOARCH=amd64 UARCH=x86_64 RARCH=x86_64  XARCH=x64   BURP=linux ;;
+  aarch64|arm64) GOARCH=arm64 UARCH=arm64  RARCH=aarch64 XARCH=arm64 BURP=linuxarm64 ;;
   *) echo "This needs a 64-bit Intel, AMD or ARM CPU. This one is $(uname -m)."; exit 1 ;;
 esac
 
 say() { printf '\n== %s\n' "$*"; }
+
+# Malware in a package is usually found within hours, so Python, Ruby and npm packages have to be public for two days.
+# pip reads this by itself.
+PIP_UPLOADED_PRIOR_TO=$(date -u -d '2 days ago' +%Y-%m-%dT%H:%M:%SZ); export PIP_UPLOADED_PRIOR_TO
+
+release_page() {  # the newest release of OWNER/REPO, from its web page, in the same shape as the API's answer
+  python3 -I - "$1" <<'PY'
+import json, re, sys, urllib.request
+site, repo = "https://github.com/", sys.argv[1]
+def page(u): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "hacking-lab"}), timeout=30)
+tag = page(f"{site}{repo}/releases/latest").geturl().split("/releases/tag/")[1]
+assets = []
+for m in re.finditer(r'href="/([^"]+/releases/download/[^"]+)"|(sha256:[0-9a-f]{64})', page(f"{site}{repo}/releases/expanded_assets/{tag}").read().decode()):
+    if m[1]: assets.append({"name": m[1].split("/")[-1], "browser_download_url": site + m[1]})
+    elif assets: assets[-1].setdefault("digest", m[2])
+if not assets: sys.exit("No downloads listed for " + repo)
+print(json.dumps({"tag_name": urllib.request.unquote(tag), "assets": assets}))
+PY
+}
+
+latest() {  # latest OWNER/REPO REGEX   prints: tag url sha256
+  local cache="$STATE/api/${1//\//_}.json"
+  if [ -z "$(find "$cache" -mmin -60 2>/dev/null)" ]; then
+    # GitHub's API allows 60 lookups an hour. After that, read the same list from the normal release page.
+    wget -q --tries=2 ${GITHUB_TOKEN:+--header="Authorization: Bearer $GITHUB_TOKEN"} \
+      -O "$cache.$BASHPID" "https://api.github.com/repos/$1/releases/latest" ||
+      release_page "$1" > "$cache.$BASHPID" ||
+      { rm -f "$cache.$BASHPID"; echo "GitHub didn't answer for $1." >&2; return 1; }
+    touch "$cache.$BASHPID"; mv "$cache.$BASHPID" "$cache"     # wget keeps the server's date, so set today's
+  fi
+  python3 -I - "$cache" "$2" <<'PY'
+import json, re, sys
+r = json.load(open(sys.argv[1]))
+m = [a for a in r["assets"] if re.search(sys.argv[2], a["name"])]
+if not m:
+    sys.exit("No download matches %s in %s" % (sys.argv[2], r["tag_name"]))
+print(r["tag_name"], m[0]["browser_download_url"], (m[0].get("digest") or "-").replace("sha256:", ""))
+PY
+}
 
 check_machine() {
   . /etc/os-release
@@ -163,7 +204,7 @@ system_part() {
     cmake ninja-build cargo rustc libssl-dev zlib1g-dev libgmp-dev libpcap-dev libbz2-dev libffi-dev
     libkrb5-dev libreadline-dev libyaml-dev libcurl4-openssl-dev libicu-dev libcapstone-dev
     python3-pyelftools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap hashcat
-    pocl-opencl-icd krb5-user adb $helper"
+    pocl-opencl-icd krb5-user adb bubblewrap $helper"
   $apt update
   # All at once is fast. If one package is missing, fall back to one at a time.
   if ! $apt install $pkgs; then
@@ -216,7 +257,7 @@ system_part() {
 
 big_part() {
   export DEBIAN_FRONTEND=noninteractive HOME=/root
-  STATE=$SYS; mkdir -p "$STATE/api"
+  STATE=$SYS; mkdir -p $SYS/api
   step() {
     local n=$1; shift
     ( set -e; "$@" ) > "$SYS/$n.log" 2>&1
@@ -224,11 +265,11 @@ big_part() {
   }
   juice() {      # only downloaded. The juice-shop command starts it.
     docker rm -f juice-shop 2>/dev/null || true      # older versions of this script left it running
-    docker pull -q bkimminich/juice-shop
+    docker pull -q bkimminich/juice-shop:latest
   }
   metasploit() {
     local t; t=$(mktemp)
-    curl -fsSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb -o "$t"
+    curl -fsSL "https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb" -o "$t"
     sh "$t" || true
     # Their server swaps files in while a nightly build is published, so apt can fail for a few minutes.
     for _ in 1 2 3 4 5; do
@@ -239,23 +280,22 @@ big_part() {
   }
   bloodhound() {
     install -d /opt/bloodhound
-    curl -fsSL https://raw.githubusercontent.com/SpecterOps/BloodHound/main/examples/docker-compose/docker-compose.yml \
+    curl -fsSL "https://raw.githubusercontent.com/SpecterOps/BloodHound/main/examples/docker-compose/docker-compose.yml" \
       -o /opt/bloodhound/docker-compose.yml
     docker compose -f /opt/bloodhound/docker-compose.yml pull -q
   }
   obsidian() {   # the sandbox helper has to belong to root, so this can't live in the user's folder
-    local arch="" tag url sum t; [ $GOARCH = arm64 ] && arch=-arm64
+    local t a= tag url sha; [ $GOARCH = arm64 ] && a=-arm64
+    read -r tag url sha <<< "$(latest obsidianmd/obsidian-releases "^obsidian-[0-9.]+$a\.tar\.gz$")"; [ -n "$url" ]
     mkdir -p /usr/local/share/applications
     printf '[Desktop Entry]\nType=Application\nName=Obsidian\nComment=Notes for targets, boxes and reports.\nExec=/opt/obsidian/obsidian %%u\nIcon=/opt/obsidian/resources/icon.png\nStartupWMClass=md.obsidian.Obsidian\nMimeType=x-scheme-handler/obsidian;\nCategories=Office;\n' \
       > /usr/local/share/applications/obsidian.desktop
-    read -r tag url sum < <(latest obsidianmd/obsidian-releases "^obsidian-[0-9.]+$arch\.tar\.gz$")
-    [ -n "$url" ]; [ "$(cat /opt/obsidian/.from 2>/dev/null)" != "$url" ] || return 0
-    t=$(mktemp -d); curl -fsSL "$url" -o "$t/o.tar.gz"
-    [ "$sum" = - ] || echo "$sum  $t/o.tar.gz" | sha256sum -c
+    [ "$(cat /opt/obsidian/.from 2>/dev/null)" != "$tag" ] || return 0
+    t=$(mktemp -d); wget -nv --tries=3 -O "$t/o.tar.gz" "$url"; [ "$sha" = - ] || echo "$sha  $t/o.tar.gz" | sha256sum -c --quiet
     rm -rf /opt/obsidian; mkdir /opt/obsidian; tar -xzf "$t/o.tar.gz" -C /opt/obsidian --strip-components=1 --no-same-owner
     chmod 4755 /opt/obsidian/chrome-sandbox; rm -rf "$t"
     ln -sf /opt/obsidian/obsidian /usr/local/bin/obsidian
-    echo "$url" > /opt/obsidian/.from
+    echo "$tag" > /opt/obsidian/.from
   }
   vscode() {     # Microsoft's package adds its own repository, so Ubuntu keeps it updated
     command -v code && return 0
@@ -288,41 +328,6 @@ run() {  # run NAME COMMAND...   logs it and records whether it worked
 bg() {   # same, in the background, with at most $POOL at once
   while [ "$(jobs -rp | wc -l)" -ge "${POOL:-6}" ]; do wait -n; done
   run "$@" &
-}
-
-release_page() {  # the newest release of OWNER/REPO, from its web page, in the same shape as the API's answer
-  python3 -I - "$1" <<'PY'
-import json, re, sys, urllib.request
-site, repo = "https://github.com/", sys.argv[1]
-def page(u): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "hacking-lab"}), timeout=30)
-tag = page(f"{site}{repo}/releases/latest").geturl().split("/releases/tag/")[1]
-assets = []
-for m in re.finditer(r'href="/([^"]+/releases/download/[^"]+)"|(sha256:[0-9a-f]{64})', page(f"{site}{repo}/releases/expanded_assets/{tag}").read().decode()):
-    if m[1]: assets.append({"name": m[1].split("/")[-1], "browser_download_url": site + m[1]})
-    elif assets: assets[-1].setdefault("digest", m[2])
-if not assets: sys.exit("No downloads listed for " + repo)
-print(json.dumps({"tag_name": urllib.request.unquote(tag), "assets": assets}))
-PY
-}
-
-latest() {  # latest OWNER/REPO REGEX   prints: tag url sha256
-  local cache="$STATE/api/${1//\//_}.json"
-  if [ -z "$(find "$cache" -mmin -60 2>/dev/null)" ]; then
-    # GitHub's API allows 60 lookups an hour. After that, read the same list from the normal release page.
-    wget -q --tries=2 ${GITHUB_TOKEN:+--header="Authorization: Bearer $GITHUB_TOKEN"} \
-      -O "$cache.$BASHPID" "https://api.github.com/repos/$1/releases/latest" ||
-      release_page "$1" > "$cache.$BASHPID" ||
-      { rm -f "$cache.$BASHPID"; echo "GitHub didn't answer for $1." >&2; return 1; }
-    touch "$cache.$BASHPID"; mv "$cache.$BASHPID" "$cache"     # wget keeps the server's date, so set today's
-  fi
-  python3 -I - "$cache" "$2" <<'PY'
-import json, re, sys
-r = json.load(open(sys.argv[1]))
-m = [a for a in r["assets"] if re.search(sys.argv[2], a["name"])]
-if not m:
-    sys.exit("No download matches %s in %s" % (sys.argv[2], r["tag_name"]))
-print(r["tag_name"], m[0]["browser_download_url"], (m[0].get("digest") or "-").replace("sha256:", ""))
-PY
 }
 
 release() {  # release NAME OWNER/REPO REGEX INSTALLER [ARGS]
@@ -358,36 +363,89 @@ tree() {                                          # a whole folder: tree FILE FO
   while [ "$(ls -A "$x" | wc -l)" = 1 ] && [ -d "$x/$(ls -A "$x")" ]; do x="$x/$(ls -A "$x")"; done
   rm -rf "${TOOLS:?}/$2"; mv "$x" "$TOOLS/$2"
 }
-clone() {                                         # clone URL FOLDER
-  if [ -d "$2/.git" ]; then git -C "$2" pull -q --ff-only; else rm -rf "$2"; git clone -q --depth 1 "$1" "$2"; fi
+clone() {                                         # clone URL FOLDER   the newest code
+  if [ ! -d "$2/.git" ]; then rm -rf "$2"; git init -q "$2"; git -C "$2" remote add origin "$1"; fi
+  git -C "$2" fetch -q --depth 1 origin HEAD; git -C "$2" checkout -q --detach FETCH_HEAD
 }
-launcher() { printf '#!/bin/sh\n%s\n' "$2" > "$BIN/$1"; chmod +x "$BIN/$1"; }
+launcher() { rm -f "$BIN/$1"; printf '#!/bin/sh\n%s\n' "$2" > "$BIN/$1"; chmod +x "$BIN/$1"; }
 
-pip_tool() {                                      # pip_tool NAME SPEC
-  if [ -d "$HOME/.local/share/pipx/venvs/$1" ]; then pipx upgrade "$1"; else pipx install "$2"; fi
+pip_setup() {   # a pip that can leave out new uploads, because Ubuntu's can't. It has to be two days old as well.
+  local url sha; mkdir -p "$STATE/pip"
+  read -r url sha < <(wget -qO- https://pypi.org/pypi/pip/json | python3 -I -c '
+import json, sys
+ok = [f for fs in json.load(sys.stdin)["releases"].values() for f in fs
+      if f["packagetype"] == "bdist_wheel" and not f["yanked"] and f["upload_time_iso_8601"] < sys.argv[1]]
+f = max(ok, key=lambda f: f["upload_time_iso_8601"]); print(f["url"], f["digests"]["sha256"])' "$PIP_UPLOADED_PRIOR_TO")
+  rm -f "$STATE"/pip/*.whl; wget -nv -P "$STATE/pip" "$url"; echo "$sha  $STATE/pip/${url##*/}" | sha256sum -c --quiet
+  PIP_NO_INDEX=1 PIP_FIND_LINKS="$STATE/pip" pipx upgrade-shared
 }
+pip_tool() {                                      # pip_tool NAME   from PyPI
+  if [ -d "$HOME/.local/share/pipx/venvs/$1" ]; then pipx upgrade "$1"; else pipx install "$1"; fi
+}
+pip_repo() {                                      # pip_repo NAME OWNER/REPO   from its repo
+  local d=$STATE/tmp/src-$1 v; v=$(git ls-remote "$GH/$2" HEAD | cut -f1); [ -n "$v" ]
+  if [ "$(cat "$STATE/versions/$1" 2>/dev/null)" = "$v" ]; then return 0; fi
+  clone "$GH/$2" "$d"; pipx install --force "$d"; rm -rf "$d"; echo "$v" > "$STATE/versions/$1"
+}
+venv() { [ -x "$1/bin/python" ] || python3 -m venv "$1"; "$1/bin/python" -m pip install -q --no-index "$STATE"/pip/pip-*.whl; }
 venv_tool() {                                     # venv_tool COMMAND REPO SCRIPT PACKAGES...
-  local d=$TOOLS/${2##*/} cmd=$1 script=$3; clone "https://github.com/$2" "$d"; shift 3
-  [ -x "$d/.venv/bin/pip" ] || python3 -m venv "$d/.venv"
+  local d=$TOOLS/${2##*/} cmd=$1 script=$3; clone "$GH/$2" "$d"; shift 3
+  venv "$d/.venv"
   if [ $# -gt 0 ]; then "$d/.venv/bin/pip" install -q -U "$@"
   elif [ -f "$d/requirements.txt" ]; then "$d/.venv/bin/pip" install -q -U -r "$d/requirements.txt"; fi
   [ -f "$d/$script" ]
   launcher "$cmd" "exec '$d/.venv/bin/python' '$d/$script' \"\$@\""
 }
-gem_tool() { gem install --user-install -n "$BIN" --no-document "$1"; }
+gem_tool() {                                      # gem_tool NAME
+  # Ruby has no waiting time of its own, so any package under two days old is swapped for the version before
+  local old; old=$(gem install "$1" --user-install --explain | too_new)
+  [ -z "$old" ] || gem install --user-install -n "$BIN" --no-document --minimal-deps $old
+  [ -z "$(gem install "$1" --user-install --minimal-deps --explain | too_new "$1")" ]
+  [[ $old = *"$1:"* ]] || gem install "$1" --user-install -n "$BIN" --no-document --minimal-deps
+}
+too_new() {   # too_new [NAME]   reads Ruby's list of what it would install, and prints an older version of anything too new
+  python3 -I -c '
+import json, re, sys, urllib.request
+for line in sys.stdin:
+    m = re.match(r"\s+(\S+?)-(\d[\w.]*)(-\S+)?$", line)
+    if not m or m[1] == sys.argv[2]: continue
+    every = json.load(urllib.request.urlopen(f"https://rubygems.org/api/v1/versions/{m[1]}.json", timeout=60))
+    ok = [v for v in every if v["created_at"] < sys.argv[1] and not v["prerelease"]]
+    if not any(v["number"] == m[2] for v in ok): print(m[1] + ":" + max(ok, key=lambda v: v["created_at"])["number"])' "$PIP_UPLOADED_PRIOR_TO" "${1:-}"
+}
 
-go_lang() {
-  local v file sha
-  read -r v file sha < <(wget -qO- 'https://go.dev/dl/?mode=json' | python3 -I -c '
-import json, sys
-r = json.load(sys.stdin)[0]
-f = [f for f in r["files"] if f["os"] == "linux" and f["arch"] == sys.argv[1] and f["kind"] == "archive"][0]
-print(r["version"], f["filename"], f["sha256"])' $GOARCH)
-  [ -n "$sha" ]
-  if [ "$(cat "$STATE/versions/go" 2>/dev/null)" = "$v" ]; then return 0; fi
-  wget -nv -O "$STATE/tmp/$file" "https://go.dev/dl/$file"; echo "$sha  $STATE/tmp/$file" | sha256sum -c --quiet
-  rm -rf "$HOME/.local/go"; tar -C "$HOME/.local" -xzf "$STATE/tmp/$file"; rm -f "$STATE/tmp/$file"
+go_() {
+  local v sha; read -r v sha < <(wget -qO- 'https://go.dev/dl/?mode=json' |
+    jq -r --arg a $GOARCH '.[0] | .version as $v | .files[] | select(.os=="linux" and .arch==$a and .kind=="archive") | $v+" "+.sha256')
+  [ "$(cat "$STATE/versions/go" 2>/dev/null)" != "$v" ] || return 0
+  wget -nv -O "$STATE/tmp/go.tgz" "https://dl.google.com/go/$v.linux-$GOARCH.tar.gz"; echo "$sha  $STATE/tmp/go.tgz" | sha256sum -c --quiet
+  rm -rf "$HOME/.local/go"; tar -C "$HOME/.local" -xzf "$STATE/tmp/go.tgz"; rm -f "$STATE/tmp/go.tgz"
   ln -sf "$HOME/.local/go/bin/go" "$HOME/.local/go/bin/gofmt" "$BIN/"; echo "$v" > "$STATE/versions/go"
+}
+go_tool() {   # go_tool PATH@VERSION [NAME]   with "go install". Go checks the code and everything it needs.
+  local p=${1%@*} b n mod have; b=$p; [[ $b != */v[0-9] ]] || b=${b%/*}; b=${b##*/}; n=${2:-$b}
+  if [ -x "$BIN/$n" ]; then            # already the newest one, built with this Go? Then there's nothing to do.
+    read -r mod have < <(go version -m "$BIN/$n" | awk '$1 == "mod" { print $2, $3 }')
+    if [ "$(go version "$BIN/$n" | cut -d' ' -f2)" = "$(go env GOVERSION)" ] &&
+       [ "$(go list -m -f '{{.Version}}' "$mod@${1#*@}")" = "$have" ]; then echo "Already on $have"; return 0; fi
+  fi
+  GOBIN=$CACHE/bin go install "github.com/$1"; mv "$CACHE/bin/$b" "$BIN/$n"
+  [ "$(du -sm "$CACHE" | cut -f1)" -lt 4000 ] || rm -rf "${GOMODCACHE:?}" "${GOCACHE:?}"     # the downloads add up to 10 GB
+}
+rust_tool() {                                     # rust_tool OWNER/REPO PACKAGE   from its repo. Ubuntu's Rust is too old, so this gets its own.
+  local v u f=$STATE/tmp/rustup-init; v=$(git ls-remote "$GH/$1" HEAD | cut -f1); [ -n "$v" ]
+  if [ "$(cat "$STATE/versions/$2" 2>/dev/null)" = "$v" ]; then return 0; fi
+  export CARGO_HOME=$CACHE/cargo RUSTUP_HOME=$CACHE/rustup CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+  u=https://static.rust-lang.org/rustup/dist/$RARCH-unknown-linux-gnu/rustup-init; wget -nv -O "$f" "$u"
+  [ "$(wget -qO- "$u.sha256" | cut -d' ' -f1)" = "$(sha256sum "$f" | cut -d' ' -f1)" ]; chmod +x "$f"
+  "$f" -y -q --profile minimal --no-modify-path
+  "$CARGO_HOME/bin/cargo" install -q --locked --root "$CACHE/out" --git "$GH/$1" "$2"
+  install -m 755 "$CACHE"/out/bin/* "$BIN/"; echo "$v" > "$STATE/versions/$2"
+}
+foundry() {   # Foundry's own installer. It checks what it downloads.
+  mkdir -p "$HOME/.foundry/bin"; wget -nv -O "$HOME/.foundry/bin/foundryup" https://raw.githubusercontent.com/foundry-rs/foundry/HEAD/foundryup/foundryup
+  chmod +x "$HOME/.foundry/bin/foundryup"; "$HOME/.foundry/bin/foundryup"
+  local b; for b in forge cast anvil chisel foundryup; do ln -sf "$HOME/.foundry/bin/$b" "$BIN/$b"; done
 }
 burp() {   # Burp updates itself, so this only installs it once
   [ -x "$HOME/BurpSuite/BurpSuite" ] && { burp_font; return; }
@@ -409,37 +467,59 @@ ghidra_native() {   # the release only has Intel files, so ARM64 builds its own
   cd "$TOOLS/ghidra/support/gradle"; sh ./gradlew --no-daemon buildNatives
 }
 john() {   # Ubuntu's package isn't the jumbo version, which has the *2john tools
-  clone https://github.com/openwall/john "$TOOLS/john"; cd "$TOOLS/john/src"
+  clone $GH/openwall/john "$TOOLS/john"; cd "$TOOLS/john/src"
   local v; v=$(git rev-parse HEAD); [ "$(cat "$STATE/versions/john" 2>/dev/null)" = "$v" ] && return 0
   ./configure; make -s clean; make -sj"$(nproc)"
   launcher john "exec '$TOOLS/john/run/john' \"\$@\""; echo "$v" > "$STATE/versions/john"
 }
 firepwn() {   # a web page that has to be built first. Node is only here for that, and goes away again.
-  local d=$TOOLS/firepwn t v sha file a=x64; [ $GOARCH = arm64 ] && a=arm64
-  v=$(git ls-remote https://github.com/0xbigshaq/firepwn-tool HEAD | cut -f1); [ -n "$v" ]
+  local d=$TOOLS/firepwn t v sha file
+  v=$(git ls-remote $GH/0xbigshaq/firepwn-tool HEAD | cut -f1); [ -n "$v" ]
   if [ -e "$d/index.html" ] && [ "$(cat "$STATE/versions/firepwn" 2>/dev/null)" = "$v" ]; then return 0; fi
   t=$(mktemp -d "$STATE/tmp/firepwn.XXXX"); cd "$t"
-  read -r sha file < <(wget -qO- https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt | grep "linux-$a\.tar\.xz$")
+  read -r sha file < <(wget -qO- https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt | grep "linux-$XARCH\.tar\.xz$")
   wget -nv --tries=3 "https://nodejs.org/dist/latest-v24.x/$file"; echo "$sha  $file" | sha256sum -c --quiet
   mkdir node; tar -xf "$file" -C node --strip-components=1
-  git clone -q --depth 1 https://github.com/0xbigshaq/firepwn-tool src; cd src
+  git clone -q --depth 1 $GH/0xbigshaq/firepwn-tool src; cd src
   sed -i "s/^const nextConfig = {/&\n  output: 'export',/" next.config.mjs       # plain files, so it runs without Node
   export HOME=$t PATH=$t/node/bin:$PATH NEXT_TELEMETRY_DISABLED=1
-  npm install --ignore-scripts --legacy-peer-deps --no-audit --no-fund     # not "npm ci": its lock file leaves out ARM64
+  npm install --before="$PIP_UPLOADED_PRIOR_TO" --ignore-scripts --legacy-peer-deps --no-audit --no-fund     # not "npm ci": its lock file leaves out ARM64
   npx --no-install next build
   [ -e out/index.html ]; rm -rf "${d:?}"; mv out "$d"; cd "$TOOLS"; rm -rf "$t"
   launcher firepwn "echo 'Open http://localhost:3001. Press Ctrl+C to stop it.'; exec python3 -I -m http.server 3001 --bind 127.0.0.1 -d '$d' > /dev/null 2>&1"
   echo "$v" > "$STATE/versions/firepwn"
 }
-h2spacex()  { mkdir -p "$TOOLS/h2spacex"; python3 -m venv "$TOOLS/h2spacex/.venv"; "$TOOLS/h2spacex/.venv/bin/pip" install -q -U h2spacex; }
+h2spacex()  { mkdir -p "$TOOLS/h2spacex"; venv "$TOOLS/h2spacex/.venv"; "$TOOLS/h2spacex/.venv/bin/pip" install -q -U h2spacex; }
+krbrelayx() {   # it listens on the ports Windows logs in to, and those need sudo
+  local d=$TOOLS/krbrelayx t; venv_tool krbrelayx dirkjanm/krbrelayx krbrelayx.py impacket ldap3 ldap3-ad-auth dnspython
+  launcher krbrelayx "case \"\$1\" in ''|-h|--help) s= ;; *) s=sudo ;; esac
+exec \$s '$d/.venv/bin/python' '$d/krbrelayx.py' \"\$@\""
+  for t in addspn dnstool printerbug; do launcher $t "exec '$d/.venv/bin/python' '$d/$t.py' \"\$@\""; done
+}
+hadrian() {   # its release leaves out the templates it tests with, so this builds it next to them
+  local d=$TOOLS/hadrian v; clone $GH/praetorian-inc/hadrian "$d"; v=$(git -C "$d" rev-parse HEAD)
+  if [ "$(cat "$STATE/versions/hadrian" 2>/dev/null)" != "$v" ]; then (cd "$d" && GOBIN=$d/.bin go install ./cmd/hadrian); fi
+  launcher hadrian "case \"\$1 \$2\" in 'test rest'|'test graphql'|'test grpc') export HADRIAN_TEMPLATES=\"\${HADRIAN_TEMPLATES:-$d/templates/\$2}\" ;; esac
+exec '$d/.bin/hadrian' \"\$@\""
+  echo "$v" > "$STATE/versions/hadrian"
+}
+titus() {   # and its Burp extension, which looks for the command in ~/.titus
+  release titus praetorian-inc/titus "^titus-linux-$GOARCH$" raw "$BIN/titus"
+  release titus-burp praetorian-inc/titus '^titus-burp-v?[0-9.]+\.jar$' raw "$TOOLS/titus/titus-burp.jar"
+  chmod 644 "$TOOLS/titus/titus-burp.jar"; mkdir -p "$HOME/.titus"; ln -sf "$BIN/titus" "$HOME/.titus/titus"
+}
 responder() {
   venv_tool responder lgandx/Responder Responder.py
   launcher responder "case \"\$1\" in -h|--help|--version) s= ;; *) s=sudo ;; esac
 exec \$s '$TOOLS/Responder/.venv/bin/python' '$TOOLS/Responder/Responder.py' \"\$@\""
 }
-phpggc()    { clone https://github.com/ambionics/phpggc "$TOOLS/phpggc"; ln -sf "$TOOLS/phpggc/phpggc" "$BIN/"; }
-blutter()   { clone https://github.com/worawit/blutter "$TOOLS/blutter"; launcher blutter "exec python3 '$TOOLS/blutter/blutter.py' \"\$@\""; }
-defihacklabs() { clone https://github.com/SunWeb3Sec/DeFiHackLabs "$TOOLS/DeFiHackLabs"; cd "$TOOLS/DeFiHackLabs"; git submodule update -q --init --recursive --depth 1; }
+phpggc()    { clone $GH/ambionics/phpggc "$TOOLS/phpggc"; ln -sf "$TOOLS/phpggc/phpggc" "$BIN/"; }
+blutter()   { clone $GH/worawit/blutter "$TOOLS/blutter"; launcher blutter "exec python3 '$TOOLS/blutter/blutter.py' \"\$@\""; }
+semgrep_rules() {   # without its GitHub settings, because Semgrep reads those as broken rules
+  local d=$TOOLS/semgrep-rules; clone $GH/trailofbits/semgrep-rules "$d"
+  git -C "$d" sparse-checkout set --no-cone '/*' '!/.github/'
+}
+defihacklabs() { clone $GH/SunWeb3Sec/DeFiHackLabs "$TOOLS/DeFiHackLabs"; cd "$TOOLS/DeFiHackLabs"; git submodule update -q --init --recursive --depth 1; }
 exploitdb() {
   clone https://gitlab.com/exploit-database/exploitdb.git "$TOOLS/exploitdb"; ln -sf "$TOOLS/exploitdb/searchsploit" "$BIN/"
   [ -e "$HOME/.searchsploit_rc" ] || sed -E "s#/opt/(exploit-database|exploitdb)#$TOOLS/exploitdb#g" "$TOOLS/exploitdb/.searchsploit_rc" > "$HOME/.searchsploit_rc"
@@ -488,7 +568,7 @@ E
   # Some of its payloads can't be built on a newer Java, so this one tool uses Java 8
   launcher ysoserial 'for j in /usr/lib/jvm/java-8-openjdk-*/jre/bin/java; do [ -x "$j" ] && exec "$j" -jar "$HOME/tools/ysoserial/ysoserial-all.jar" "$@"; done
 echo "ysoserial needs Java 8: sudo apt install openjdk-8-jre-headless" >&2; exit 127'
-  launcher juice-shop "echo 'Open http://127.0.0.1:3000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm --init --name juice-shop -p 127.0.0.1:3000:3000 bkimminich/juice-shop"
+  launcher juice-shop "echo 'Open http://127.0.0.1:3000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm --init --name juice-shop -p 127.0.0.1:3000:3000 bkimminich/juice-shop:latest"
   launcher bloodhound "c='sudo docker compose -f /opt/bloodhound/docker-compose.yml'
 if [ \"\$1\" = stop ]; then exec \$c stop; fi
 \$c up -d && echo 'Open http://127.0.0.1:8080. To stop it: bloodhound stop' && echo \"The first password is in: \$c logs bloodhound\""
@@ -497,37 +577,31 @@ if [ \"\$1\" = stop ]; then exec \$c stop; fi
 
 user_part() {
   [ "$(id -u)" != 0 ] || { echo "Run this part without sudo."; exit 1; }
-  mkdir -p "$STATE"/{logs,tmp,api,versions} "$BIN" "$TOOLS" "$LISTS" "$HOME/go/bin"
+  mkdir -p "$STATE"/{api,logs,tmp,versions} "$BIN" "$TOOLS" "$LISTS" "$HOME/go/bin"
   exec 9> "$STATE/lock"; flock -n 9 || { echo "The setup is already running."; exit 1; }
   rm -rf "$STATE"/tmp/*; : > "$STATE/status"; echo "START $(date '+%F %T')" >> "$STATE/status"
   export PATH="$BIN:$HOME/.local/go/bin:$HOME/go/bin:$PATH"
   run shell-path shell_path
+  run sandbox sandbox_command
   [ "$MODE" = tools ] || { run look look set; run homepage home_page; }
 
-  # Ready-made downloads. These don't need the Ubuntu packages, so they start right away.
+  # Their makers' own downloads. TruffleHog, Sliver and Titus are written in Go, but "go install" can't build them.
+  # pspy runs on other machines, so it comes ready for each kind. These don't need the Ubuntu packages, so they start right away.
   ( POOL=8
-    for t in subfinder httpx katana nuclei; do bg $t release $t projectdiscovery/$t "_linux_$GOARCH\.zip$" bins $t; done
-    bg interactsh   release interactsh projectdiscovery/interactsh "^interactsh-client.*_linux_$GOARCH\.zip$" bins interactsh-client
-    bg pphack       release pphack edoardottt/pphack "_linux_$GOARCH\.zip$" bins pphack
-    bg ffuf         release ffuf ffuf/ffuf "_linux_$GOARCH\.tar\.gz$" bins ffuf
-    bg sj           release sj BishopFox/sj "_Linux_$UARCH\.tar\.gz$" bins sj
     bg trufflehog   release trufflehog trufflesecurity/trufflehog "_linux_$GOARCH\.tar\.gz$" bins trufflehog
-    bg subjack      release subjack haccer/subjack "linux-$GOARCH$" raw "$BIN/subjack"
-    bg heimdall     release heimdall Jon-Becker/heimdall-rs "linux-$GOARCH$" raw "$BIN/heimdall"
-    bg dirsearch    release dirsearch maurosoria/dirsearch "linux-$XARCH-async$" raw "$BIN/dirsearch"
-    bg ligolo-proxy release ligolo-proxy nicocha30/ligolo-ng "proxy.*_linux_$GOARCH\.tar\.gz$" bins proxy:ligolo-proxy
-    bg ligolo-agent release ligolo-agent nicocha30/ligolo-ng "agent.*_linux_$GOARCH\.tar\.gz$" bins agent:ligolo-agent
-    bg foundry      release foundry foundry-rs/foundry "_linux_$GOARCH\.tar\.gz$" bins forge cast anvil chisel
+    bg sliver       release sliver BishopFox/sliver "^sliver-server_linux-$GOARCH$" raw "$BIN/sliver-server"
+    bg safe-chain   safe_chain
+    bg titus        titus
+    bg cyberchef    release cyberchef gchq/CyberChef "\.zip$" cyberchef_
+    bg ysoserial    release ysoserial frohoff/ysoserial "^ysoserial-all\.jar$" raw "$TOOLS/ysoserial/ysoserial-all.jar"
+    bg jadx         release jadx skylot/jadx "^jadx-[0-9.]+\.zip$" jadx_
+    bg ghidra       release ghidra NationalSecurityAgency/ghidra "^ghidra_.*\.zip$" ghidra_
+    bg pwndbg       release pwndbg pwndbg/pwndbg "^pwndbg_[0-9.]+_$UARCH-portable" pwndbg_
     for f in linpeas.sh winPEASany.exe winPEASx64.exe winPEASx86.exe winPEAS.bat; do
       bg "peass-$f" release "peass-$f" peass-ng/PEASS-ng "^${f/./\\.}$" raw "$TOOLS/peass/$f"; done
     for f in pspy64 pspy64s pspy32 pspy32s; do
       bg $f release $f DominicBreuker/pspy "^$f$" raw "$TOOLS/pspy/$f"; done
-    bg go        go_lang
-    bg cyberchef release cyberchef gchq/CyberChef "\.zip$" cyberchef_
-    bg ysoserial release ysoserial frohoff/ysoserial "^ysoserial-all\.jar$" raw "$TOOLS/ysoserial/ysoserial-all.jar"
-    bg jadx      release jadx skylot/jadx "^jadx-[0-9.]+\.zip$" jadx_
-    bg ghidra    release ghidra NationalSecurityAgency/ghidra "^ghidra_.*\.zip$" ghidra_
-    bg pwndbg    release pwndbg pwndbg/pwndbg "^pwndbg_[0-9.]+_$UARCH-portable" pwndbg_
+    bg go        go_
     bg burp      burp
     wait ) &
   local downloads=$!
@@ -536,37 +610,38 @@ user_part() {
 
   # Python tools, each in its own space
   ( export POOL=4
-    run git-dumper pip_tool git-dumper git-dumper    # first one alone, so pipx can set itself up
-    while read -r cmd name spec; do bg "$cmd" pip_tool "$name" "$spec"; done <<'E'
-recollapse recollapse recollapse
-sqlmap sqlmap sqlmap
-gato-x gato-x gato-x
-badsecrets badsecrets badsecrets
-reset-tolkien reset-tolkien reset-tolkien
-schemathesis schemathesis schemathesis
-clairvoyance clairvoyance clairvoyance
-aura-inspector aura-inspector git+https://github.com/google/aura-inspector
-impacket impacket impacket
-certipy certipy-ad certipy-ad
-adidnsdump adidnsdump adidnsdump
-slither slither-analyzer slither-analyzer
-frida frida-tools frida-tools
-objection objection objection
-hermes-dec hermes-dec hermes-dec
-netexec netexec git+https://github.com/Pennyw0rth/NetExec
+    run pip pip_setup; run git-dumper pip_tool git-dumper    # one at a time, so pipx can set itself up
+    for t in recollapse badsecrets reset-tolkien schemathesis clairvoyance semgrep adidnsdump slither-analyzer \
+             frida-tools objection hermes-dec; do bg $t pip_tool $t; done
+    # Their makers say to use the repo, or the version on PyPI is months behind it
+    while read -r name repo; do bg "$name" pip_repo "$name" "$repo"; done <<'E'
+impacket fortra/impacket
+netexec Pennyw0rth/NetExec
+certipy ly4k/Certipy
+coercer p0dalirius/Coercer
+manspider blacklanternsecurity/MANSPIDER
+pacu RhinoSecurityLabs/pacu
+gato-x AdnaneKhan/gato-x
+aura-inspector google/aura-inspector
 E
     wait ) &
 
   # Tools that run from their own folder, and Ruby tools
-  ( POOL=4
+  ( POOL=4; until grep -qE '^(OK|FAILED) pip ' "$STATE/status"; do sleep 1; done
+    bg sqlmap        venv_tool sqlmap sqlmapproject/sqlmap sqlmap.py
+    bg dirsearch     venv_tool dirsearch maurosoria/dirsearch dirsearch.py
+    bg foundry       foundry
     bg ssrfmap       venv_tool ssrfmap swisskyrepo/SSRFmap ssrfmap.py dnslib dnspython flask requests tldextract
     bg supplyshark   venv_tool supplyshark haccer/supplyshark supplyshark.py
     bg malicious-pdf venv_tool malicious-pdf jonaslejon/malicious-pdf malicious-pdf.py
     bg responder     responder
+    bg krbrelayx     krbrelayx
+    bg sccmhunter    venv_tool sccmhunter garrettfoster13/sccmhunter sccmhunter.py
     bg h2spacex      h2spacex
     bg phpggc        phpggc
     bg blutter       blutter
-    bg frida-scripts clone https://github.com/httptoolkit/frida-interception-and-unpinning "$TOOLS/frida-interception-and-unpinning"
+    bg semgrep-rules semgrep_rules
+    bg frida-scripts clone $GH/httptoolkit/frida-interception-and-unpinning "$TOOLS/frida-interception-and-unpinning"
     bg evil-winrm    gem_tool evil-winrm
     wait; run wpscan gem_tool wpscan
     wait ) &
@@ -574,10 +649,33 @@ E
   # Things that have to be built. One at a time, so a small VM doesn't run out of memory.
   ( wait_for() { until grep -qE "^(OK|FAILED) $1 " "$STATE/status"; do sleep 1; done; }
     wait_for go
-    for m in hakluke/hakoriginfinder denandz/sourcemapper assetnote/surf/cmd/surf; do
-      run "${m##*/}" go install -p 3 "github.com/$m@latest"; done
+    mkdir -p "$CACHE/tmp"; export TMPDIR=$CACHE/tmp         # Ubuntu's /tmp is in memory, and too small for the big ones
+    export GOGC=50 GOFLAGS='-p=3 -modcacherw' GOMODCACHE=$CACHE/gomod GOCACHE=$CACHE/go
+    # @HEAD is for tools whose last release is months behind their code, and for AzureHound, whose version numbers Go can't use
+    while read -r name path bin; do run "$name" go_tool "$path" "$bin"; done <<'E'
+subfinder projectdiscovery/subfinder/v2/cmd/subfinder@HEAD
+httpx projectdiscovery/httpx/cmd/httpx@latest
+katana projectdiscovery/katana/cmd/katana@latest
+interactsh projectdiscovery/interactsh/cmd/interactsh-client@HEAD
+nuclei projectdiscovery/nuclei/v3/cmd/nuclei@HEAD
+ffuf ffuf/ffuf/v2@HEAD
+subjack haccer/subjack@latest
+pphack edoardottt/pphack/cmd/pphack@latest
+sj BishopFox/sj@latest
+jsluice BishopFox/jsluice/cmd/jsluice@latest
+snowpick BishopFox/snowpick@latest
+sourcemapper denandz/sourcemapper@latest
+surf assetnote/surf/cmd/surf@latest
+hakoriginfinder hakluke/hakoriginfinder@latest
+vespasian praetorian-inc/vespasian/cmd/vespasian@latest
+ligolo-proxy nicocha30/ligolo-ng/cmd/proxy@latest ligolo-proxy
+ligolo-agent nicocha30/ligolo-ng/cmd/agent@latest ligolo-agent
+azurehound SpecterOps/AzureHound/v2@HEAD azurehound
+E
+    ( export GOGC=40 GOFLAGS='-p=2 -modcacherw'; run cloudfox go_tool BishopFox/cloudfox@latest )     # the AWS code needs a lot of memory
+    run hadrian hadrian; run heimdall rust_tool Jon-Becker/heimdall-rs heimdall-cli
     run firepwn firepwn; run john john
-    wait_for ghidra; run ghidra-native ghidra_native ) &
+    wait_for ghidra; run ghidra-native ghidra_native; rm -rf "$CACHE" ) &
 
   wait $downloads
   [ "$MODE" = tools ] || run menu-first-pass build_menu       # so the lab is usable while the rest installs
@@ -585,13 +683,14 @@ E
 
   # The biggest downloads come last
   ( POOL=3
-    bg payloadsallthethings clone https://github.com/swisskyrepo/PayloadsAllTheThings "$LISTS/PayloadsAllTheThings"
+    bg payloadsallthethings clone $GH/swisskyrepo/PayloadsAllTheThings "$LISTS/PayloadsAllTheThings"
     bg nuclei-templates     nuclei -update-templates
     bg exploitdb            exploitdb
     bg defihacklabs         defihacklabs
-    bg seclists             clone https://github.com/danielmiessler/SecLists "$LISTS/SecLists"
+    bg seclists             clone $GH/danielmiessler/SecLists "$LISTS/SecLists"
     bg assetnote            assetnote
     wait )
+  run safe-chain-on safe_chain_on
   if [ -n "$LAB_WAIT_APT" ]; then
     for _ in $(seq 360); do grep -q BIG-DONE $SYS/status 2>/dev/null && break; sleep 5; done
   fi
@@ -637,16 +736,23 @@ Web|firepwn|run firepwn|Checks what a Firebase project lets you read, write and 
 Web|Juice Shop|run juice-shop|A broken web store you run in your own lab.
 Code and APIs|git-dumper|help git-dumper -h|Downloads the source code from an exposed .git folder.
 Code and APIs|Sourcemapper|help sourcemapper -h|Rebuilds a site's original JavaScript files from an exposed source map.
+Code and APIs|jsluice|help jsluice --help|Pulls links, paths and secrets out of JavaScript files.
 Code and APIs|TruffleHog|help trufflehog --help|Finds leaked keys and passwords in code, and checks if they still work.
+Code and APIs|Titus|help titus --help|Finds leaked keys and passwords in files, code and Burp traffic.
+Code and APIs|Semgrep|help semgrep scan --help|Searches source code for bugs. Trail of Bits' rules are in ~/tools/semgrep-rules.
 Code and APIs|supplyshark|help supplyshark -h|Finds unclaimed package names, npm scopes and domains that public code depends on.
 Code and APIs|sj|help sj -h|Takes an exposed Swagger file and checks each endpoint for weak authentication.
 Code and APIs|Gato-X|help gato-x -h|Finds GitHub Actions workflows that can be exploited.
 Code and APIs|badsecrets|help badsecrets -h|Checks if cookies and tokens were signed with a known or weak secret.
+Code and APIs|Vespasian|help vespasian --help|Maps a site's API from its traffic, even when there are no docs for it.
+Code and APIs|Hadrian|help hadrian --help|Checks if one user can reach another user's data through an API.
 Code and APIs|Schemathesis|help schemathesis --help|Sends odd inputs to an API to find crashes and skipped validation.
 Code and APIs|Clairvoyance|help clairvoyance -h|Recovers a GraphQL schema when introspection is turned off.
 Code and APIs|aura-inspector|help aura-inspector -h|Finds exposed records in Salesforce Experience Cloud sites.
+Code and APIs|snowpick|help snowpick -h|Finds data that a ServiceNow site shows to anyone.
 Exploitation|searchsploit|help searchsploit -h|Searches Exploit-DB from your terminal.
 Exploitation|Metasploit|run msfconsole|Exploits, payloads and listeners.
+Exploitation|Sliver|run sliver-server|Controls the machines you've gained access to, from one place.
 Exploitation|linPEAS and winPEAS|open ~/tools/peass|Search Linux and Windows for ways to get root or admin.
 Exploitation|pspy|open ~/tools/pspy|Watches Linux processes and scheduled jobs without needing root.
 Passwords and Wordlists|hashcat|help hashcat --help|Cracks hashes fast, using your graphics card.
@@ -661,7 +767,14 @@ Internal Networks|Evil-WinRM|help evil-winrm -h|Gives you a Windows shell when y
 Internal Networks|Certipy|help certipy -h|Finds and abuses weak certificate services (AD CS).
 Internal Networks|Responder|help responder -h|Captures hashes from Windows name lookups on the network.
 Internal Networks|adidnsdump|help adidnsdump -h|Lists the internal DNS records, using any domain account.
+Internal Networks|Coercer|help coercer --help|Makes a Windows server log in to your machine, so you can relay it.
+Internal Networks|krbrelayx|help krbrelayx --help|Relays Kerberos logins, and abuses unconstrained delegation.
+Internal Networks|MANSPIDER|help manspider --help|Searches file shares across a network for passwords and other sensitive data.
+Internal Networks|SCCMHunter|help sccmhunter --help|Finds and attacks SCCM, which companies use to manage their Windows machines.
 Internal Networks|ligolo-ng|help ligolo-proxy -h|Reaches networks behind a machine you've compromised, like a VPN.
+Cloud|CloudFox|help cloudfox --help|Shows what an attacker could reach in an AWS, Azure or Google Cloud account.
+Cloud|Pacu|help pacu --help|Attacks AWS accounts, with modules for each step.
+Cloud|AzureHound|help azurehound --help|Collects Azure and Entra ID data for BloodHound.
 Reversing and Mobile|Ghidra|app ghidra|Turns compiled programs back into readable code.
 Reversing and Mobile|pwndbg|run pwndbg|Makes GDB far easier to read for exploit work.
 Reversing and Mobile|jadx|app jadx-gui|Turns Android apps back into Java.
@@ -676,6 +789,7 @@ Smart Contracts|Slither|help slither --help|Checks Solidity and Vyper code for k
 Smart Contracts|heimdall-rs|help heimdall --help|Decompiles contracts that have no published source.
 Smart Contracts|DeFiHackLabs|open ~/tools/DeFiHackLabs|Real DeFi hacks, rebuilt in Foundry so you can run and study them.
 Utilities|CyberChef|open ~/tools/cyberchef/CyberChef.html|Encodes, decodes and converts almost anything, in your browser.
+Utilities|sandbox|help sandbox --help|Runs code you don't trust, where it can't see your files or use the internet.
 Utilities|tmux|run tmux|Many terminals in one window, and they keep running if you disconnect.
 E
   # Only what was picked. The ones with their own window are under Everyday Apps, set in build_menu.
@@ -741,7 +855,7 @@ for f in glob.glob(apps + "/lab-*.desktop") + glob.glob(dirs + "/lab-*.directory
         os.remove(f)
 
 # One icon per category, from theme/icons
-order = ["Recon", "Web", "Code and APIs", "Exploitation", "Passwords and Wordlists", "Internal Networks",
+order = ["Recon", "Web", "Code and APIs", "Exploitation", "Passwords and Wordlists", "Internal Networks", "Cloud",
          "Reversing and Mobile", "Smart Contracts", "Utilities", "Everyday Apps", "Ubuntu Apps"]
 slugify = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 icon_of = {}
@@ -943,6 +1057,61 @@ PY
 # Results
 # ---------------------------------------------------------------------------
 
+safe_chain() {   # it keeps its own files next to its program, so it goes in the folder its makers use
+  release safe-chain AikidoSec/safe-chain "^safe-chain-linux-$XARCH$" raw "$HOME/.safe-chain/bin/safe-chain"
+  ln -sf "$HOME/.safe-chain/bin/safe-chain" "$BIN/safe-chain"
+}
+safe_chain_on() {   # checks pip and npm packages before they install. Only turned on once, so it stays off if it's turned off.
+  [ ! -e "$STATE/safe-chain-on" ] || return 0
+  "$BIN/safe-chain" setup; grep -q 'init-posix.sh' "$HOME/.bashrc"; touch "$STATE/safe-chain-on"
+}
+sandbox_command() { cat > "$BIN/sandbox.new" <<'E'
+#!/bin/bash
+# sandbox   runs code you don't trust, where it can only see the folder you're in
+net=
+case $1 in
+  -h|--help) cat <<'H'
+Runs code you don't trust. It only sees the folder you're in, and it has no internet.
+
+  cd ~/Downloads/some-exploit
+  sandbox                                      opens a shell in there. Type exit to leave.
+  sandbox python3 exploit.py                   runs one command
+  sandbox --net python3 exploit.py 10.10.10.5  lets it use the network, to reach a target
+
+It can change the files in that folder, and can't see the rest of your files, your keys or
+your other programs. With --net it can reach anything your VM can.
+H
+    exit 0 ;;
+  --net) net=1; shift ;;
+  -*) echo "sandbox doesn't know $1. Try: sandbox --help" >&2; exit 2 ;;
+esac
+command -v bwrap > /dev/null || { echo "sandbox needs bubblewrap: sudo apt install bubblewrap" >&2; exit 127; }
+here=$(pwd -P); home=$(cd ~ && pwd -P)
+case $here:$home/ in /:*|"$here:$here"/*) echo "Go into the folder with the code first. In $here it would see all your files." >&2; exit 2 ;; esac
+case $here/ in
+  "$home"/.*|/etc/*|/usr/*|/var/*|/run/*|/proc/*|/sys/*|/dev/*|/boot/*|/root/*)
+    echo "Move the code to a folder of its own first, like ~/Downloads/some-exploit." >&2; exit 2 ;;
+esac
+a=(--ro-bind /usr /usr --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /var/tmp --tmpfs "$home")
+for d in /bin /sbin /lib /lib64; do
+  if [ -L $d ]; then a+=(--symlink "$(readlink $d)" $d); elif [ -d $d ]; then a+=(--ro-bind $d $d); fi
+done
+a+=(--bind "$here" "$here" --chdir "$here" --unshare-all --hostname sandbox --die-with-parent --clearenv
+    --setenv HOME "$home" --setenv USER "$USER" --setenv PATH /usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+    --setenv TERM "${TERM:-xterm}" --setenv LANG "${LANG:-C.UTF-8}" --setenv PS1 '(sandbox) \w \$ ')
+if [ -n "$net" ]; then
+  a+=(--share-net); dns=$(readlink -f /etc/resolv.conf)
+  case $dns in /run/*) a+=(--ro-bind "$dns" "$dns") ;; esac
+fi
+# Where a program could type into your terminal after it ends, give it a session of its own
+[ "$(cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null)" = 0 ] || a+=(--new-session)
+if [ $# = 0 ]; then
+  echo "You're in the sandbox, with ${net:+the network and }only this folder. Type exit to leave."; set -- bash --norc --noprofile
+fi
+exec bwrap "${a[@]}" "$@"
+E
+  chmod +x "$BIN/sandbox.new"; mv "$BIN/sandbox.new" "$BIN/sandbox"
+}
 check_tools() {  # opens every command line tool's help, to be sure it really starts
   local cat name action rest dir; dir=$(mktemp -d); : > "$STATE/logs/check.log"
   export PATH="$BIN:$HOME/go/bin:$PATH"
@@ -951,6 +1120,7 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
       "help "*) action=${action#help } ;;
       "run msfconsole") action="msfconsole --version" ;;
       "run pwndbg") action="pwndbg --version" ;;
+      "run sliver-server") action="sliver-server --help" ;;
       *) continue ;;
     esac
     while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
@@ -966,6 +1136,11 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
     if [ -n "$(zsh -ic 'command -v subfinder' 2>/dev/null)" ]
     then echo "OK check: zsh" >> "$STATE/status"; else echo "FAILED check: zsh can't find the tools" >> "$STATE/status"; fi
   fi
+  # that the sandbox really hides the home folder and the internet
+  dir=$TOOLS/.sandbox-check; mkdir -p "$dir"
+  out=$(cd "$dir" && "$BIN/sandbox" bash -c 'ls -A ~; tail -n +3 /proc/net/dev | grep -v lo:; echo done' 2>&1); rmdir "$dir"
+  if [ "$out" = $'tools\ndone' ]; then echo "OK check: sandbox hides your files" >> "$STATE/status"
+  else echo "FAILED check: sandbox doesn't hide your files" >> "$STATE/status"; printf '== sandbox\n%s\n' "$out" >> "$STATE/logs/check.log"; fi
   # and that a menu entry really gets a terminal to run lab-open
   if [ "$MODE" = fresh ] && command -v xdg-terminal-exec > /dev/null; then
     if xdg-terminal-exec --print-cmd "$BIN/lab-open" nmap 2>&1 | tr '\n' ' ' | grep -q 'lab-open nmap'
@@ -994,6 +1169,8 @@ write_report() {
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
     echo "- Update everything: run \`setup.sh\` again, or ask your agent to update your hacking lab."
     echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\`, \`mobsf\` or \`firepwn\`. Stop BloodHound with \`bloodhound stop\`, and the others with Ctrl+C."
+    echo "- Running an exploit you downloaded? Go into its folder and put \`sandbox\` in front of the command. See \`sandbox --help\`."
+    [ ! -e "$STATE/safe-chain-on" ] || echo "- Safe Chain checks what you install with pip and npm for malware. Turn it off with \`safe-chain teardown\`, and back on with \`safe-chain setup\`."
     if [ "$MODE" = fresh ]; then
       echo "- Remove the menu: delete \`~/.local/share/applications/lab-*\` and \`~/.config/menus/gnome-applications.menu\`."
       echo "- Firefox opens on \`~/tools/home.html\`. To pick another page: Firefox's Settings, then Home."
