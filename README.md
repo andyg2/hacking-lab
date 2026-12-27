@@ -84,7 +84,7 @@ git clone https://github.com/haccer/hacking-lab.git
 cd hacking-lab && bash setup.sh
 ```
 
-![The setup in a terminal, with a flask filling up, a colorful progress bar at 49% and a smaller bar for each group of tools](assets/screenshots/installer.webp)
+![The setup in a terminal, with a colorful progress bar at 49% and a smaller bar for each group of tools](assets/screenshots/installer.webp)
 
 It asks what you want, then shows you the progress. You can close the window and it keeps installing. To skip the questions, put your answers in the command:
 
