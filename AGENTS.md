@@ -38,7 +38,7 @@ Their answers become options for `setup.sh`:
 | T3 Code and the AI tools | `--with ai` |
 | Only T3 Code | `--with t3code` |
 
-`all` never includes AI, so all of both is `--with all,ai`. Don't offer them one by one. If they ask for only some, `--with` also takes packs (`notes`, `code`, `network`, `terminal`) and single tools, like `--with notes,socat`. The AI ones are `t3code`, `openhack`, `promptfoo`, `burp-mcp`, `ghidra-mcp`, `fourfold`, `cloudflare-audit` and `trailofbits`. The script remembers the choices, so don't ask again when you update.
+`all` never includes AI, so all of both is `--with all,ai`. Don't offer them one by one. If they ask for only some, `--with` also takes packs (`notes`, `code`, `network`, `terminal`) and single tools, like `--with notes,socat`. The AI ones are `t3code`, `promptfoo`, `burp-mcp`, `ghidra-mcp`, `fourfold`, `cloudflare-audit` and `trailofbits`. The script remembers the choices, so don't ask again when you update.
 
 ## 2. Run the script
 

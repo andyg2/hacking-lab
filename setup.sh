@@ -57,8 +57,8 @@ pick() {  # pick NAME,NAME...   adds packs or single tools to what's already pic
       code)     x="vscode" ;;
       network)  x="freerdp smbclient proxychains socat" ;;
       terminal) x="fzf ripgrep rlwrap exiftool zsh" ;;
-      ai)       x="t3code openhack promptfoo burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits" ;;
-      t3code|openhack|promptfoo|burp-mcp|ghidra-mcp|fourfold|cloudflare-audit|trailofbits) x=${n,,} ;;
+      ai)       x="t3code promptfoo burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits" ;;
+      t3code|promptfoo|burp-mcp|ghidra-mcp|fourfold|cloudflare-audit|trailofbits) x=${n,,} ;;
       obsidian|keepassxc|vscode|freerdp|smbclient|proxychains|socat|fzf|ripgrep|rlwrap|exiftool|zsh) x=${n,,} ;;
       *) echo "There's no pack called '$n'. The packs are notes, code, network, terminal, all and ai."; exit 1 ;;
     esac
@@ -677,7 +677,6 @@ user_part() {
     bg go        go_
     bg burp      burp
     # The AI tools, only the ones that were picked
-    want openhack && bg openhack release openhack openhackai/OpenHack "^openhack-[0-9.]+-linux-$XARCH\.tar\.gz$" bins openhack
     want fourfold && bg fourfold fourfold
     want cloudflare-audit && bg cloudflare-audit clone $GH/cloudflare/security-audit-skill "$TOOLS/security-audit-skill"
     if want promptfoo || want cloudflare-audit; then ( run node node_; if want promptfoo; then run promptfoo promptfoo; fi ) & fi
@@ -877,7 +876,6 @@ E
   want smbclient   && echo "Internal Networks|smbclient|help smbclient --help|Browses Windows file shares."
   want proxychains && echo "Internal Networks|ProxyChains|help proxychains4 -h|Sends any tool through a proxy or a machine you've compromised."
   want socat       && echo "Internal Networks|socat|help socat -h|Connects and forwards almost anything."
-  want openhack    && echo "AI|OpenHack|run openhack|Scans code or a running web app with your AI provider."
   want promptfoo   && echo "AI|promptfoo|help promptfoo --help|Tests chatbots and AI agents for prompt injection and data leaks."
   want fzf         && echo "Utilities|fzf|help fzf --help|Searches your history and files as you type."
   want ripgrep     && echo "Utilities|ripgrep|help rg --help|Searches huge folders fast."
@@ -1266,7 +1264,6 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
       "run msfconsole") action="msfconsole --version" ;;
       "run pwndbg") action="pwndbg --version" ;;
       "run sliver-server") action="sliver-server --help" ;;
-      "run openhack") action="openhack --version" ;;
       "app wireshark") action="wireshark --version" ;;
       *) continue ;;
     esac
@@ -1323,13 +1320,12 @@ login_note() {   # Ubuntu only loads a new top bar menu at login, so say it on t
 }
 ai_report() {   # what's left to do for the AI tools, since only the user can sign in to their agent
   local n t=; for n in burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits; do ! want $n || t="$t $n"; done
-  want t3code || want openhack || [ -n "$t" ] || return 0
+  want t3code || [ -n "$t" ] || return 0
   echo; echo "## AI"; echo
   if want t3code; then
     echo "- T3 Code is $([ "$MODE" = tools ] && echo "with your other apps" || echo "in the Apps menu"), or type \`t3code\`. Its welcome page installs Claude Code, Codex or another agent, and signs you in."
     echo "- It starts on Full access, where the agent runs commands without asking. Pick Supervised under Settings > Threads > Permissions to approve each one."
   fi
-  want openhack && echo "- OpenHack's page keeps running after you close it. Stop it with \`openhack dashboard stop\`."
   [ -n "$t" ] || return 0
   echo "- To finish the add-ons below, paste this into your agent: \`Run \"hacking-lab guide\", then finish my AI add-ons.\`"
   echo; echo "Add-ons picked:"; echo
@@ -1402,10 +1398,10 @@ GROUPS = [
      "peass-winPEASx64.exe peass-winPEASx86.exe peass-winPEAS.bat"),
     ("Apps and phones", "ghidra:55 ghidra-native:33 jadx:9 pwndbg:7 frida-tools:5 frida-scripts objection:5 hermes-dec blutter mobsf:60"),
     ("Crypto", "foundry:10 slither-analyzer:11 heimdall:110 defihacklabs:3"),
-    ("AI", "t3code:40 openhack:5 node:6 promptfoo:45 ghidra-mcp:8 fourfold cloudflare-audit"),
+    ("AI", "t3code:40 node:6 promptfoo:45 ghidra-mcp:8 fourfold cloudflare-audit"),
     ("Notes and lists", "obsidian:10 vscode:15 cyberchef seclists:50 payloadsallthethings assetnote:17"),
 ]
-PICKED = {"node": "promptfoo cloudflare-audit"} | {n: n for n in "obsidian vscode t3code openhack promptfoo ghidra-mcp fourfold cloudflare-audit".split()}    # only if asked for
+PICKED = {"node": "promptfoo cloudflare-audit"} | {n: n for n in "obsidian vscode t3code promptfoo ghidra-mcp fourfold cloudflare-audit".split()}    # only if asked for
 STEPS, TITLE = {}, {}
 for title, names in GROUPS:
     for n in names.split():
@@ -1487,7 +1483,7 @@ APPS = [("obsidian", "Obsidian", "Notes for targets, boxes and reports"), ("keep
         ("socat", "socat", "Connects and forwards almost anything"), ("fzf", "fzf", "Searches your history and files as you type"),
         ("ripgrep", "ripgrep", "Searches huge folders fast"), ("rlwrap", "rlwrap", "Adds arrow keys and history to a basic shell"),
         ("exiftool", "ExifTool", "Reads hidden details in photos and documents"), ("zsh", "zsh", "A nicer terminal, with suggestions as you type")]
-AI = [("t3code", "T3 Code", "An app for AI agents, like Claude Code and Codex"), ("openhack", "OpenHack", "Scans code or a web app, and checks each bug it finds"),
+AI = [("t3code", "T3 Code", "An app for AI agents, like Claude Code and Codex"),
       ("burp-mcp", "Burp MCP", "Lets your agent work with your Burp traffic"), ("ghidra-mcp", "Ghidra MCP", "Lets your agent read programs in Ghidra"),
       ("trailofbits", "Trail of Bits", "Security review skills for Claude Code and Codex"), ("cloudflare-audit", "Cloudflare", "A skill that turns your agent into a code auditor"),
       ("fourfold", "fourfold", "Checks code against one rule you set, with Claude Code"), ("promptfoo", "promptfoo", "Tests chatbots and agents for prompt injection")]

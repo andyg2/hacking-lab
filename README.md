@@ -347,7 +347,7 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 ## AI
 
-The setup asks if you want AI in your lab. You can take everything here, only T3 Code, a few you pick, or nothing. Already set up without it? Run `hacking-lab add ai`, or name the ones you want, like `hacking-lab add t3code openhack`.
+The setup asks if you want AI in your lab. You can take everything here, only T3 Code, a few you pick, or nothing. Already set up without it? Run `hacking-lab add ai`, or name the ones you want, like `hacking-lab add t3code promptfoo`.
 
 **[T3 Code](https://t3.codes) is one app for your AI agents.** It's free and [open source](https://github.com/pingdotgg/t3code), and it runs Claude Code, Codex and others with the account you already have. To get started:
 
@@ -364,7 +364,6 @@ Your agent connects the ones you picked and walks you through any clicks in Burp
 - [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp and most agents.
 - [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version. Works with most agents.
 - [fourfold](https://github.com/defuse/fourfold) - Audits a codebase with Claude Code against one rule you set, then tries to disprove every bug it finds.
-- [OpenHack](https://github.com/openhackai/openhack) - Scans source code or a running web app with your AI provider, then checks each bug before it reports it. It ranks first on [PentestBench](https://pentestbench.com), its makers' own benchmark, ahead of Claude Code and Claude Security (November 2026).
 - [Cloudflare security-audit-skill](https://github.com/cloudflare/security-audit-skill) - Turns your coding agent into a code auditor, and has a second agent check every finding. Works with Claude Code, Codex, OpenCode and more.
 - [promptfoo](https://github.com/promptfoo/promptfoo) - Tests chatbots and AI agents for prompt injection, jailbreaks and data leaks.
 - [Trail of Bits skills](https://github.com/trailofbits/skills) - Security review and audit skills for Claude Code and Codex.
