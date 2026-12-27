@@ -1,6 +1,6 @@
 ![Hacking Lab, in ANSI block art, next to an old monitor with a skull on the screen](assets/banner.png)
 
-[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04_LTS-E95420?style=for-the-badge&labelColor=000000&logo=ubuntu&logoColor=E95420)](#build-the-vm) [![Works on Intel and ARM64](https://img.shields.io/badge/CPU-Intel_%2B_ARM64-0000AA?style=for-the-badge&labelColor=000000)](#build-the-vm) [![Set up with an AI agent](https://img.shields.io/badge/Setup-AI_agent-AA0000?style=for-the-badge&labelColor=000000)](#with-an-ai-agent) [![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge&labelColor=000000)](LICENSE) [![Xen Cyber Academy: get early access](https://img.shields.io/badge/Xen_Cyber_Academy-Early_access-007A7A?style=for-the-badge&labelColor=000000)](https://xen.world/academy)
+[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04_LTS-E95420?style=for-the-badge&labelColor=000000&logo=ubuntu&logoColor=E95420)](#build-the-vm) [![Works on Intel and ARM64](https://img.shields.io/badge/CPU-Intel_%2B_ARM64-0000AA?style=for-the-badge&labelColor=000000)](#build-the-vm) [![Setup: one command](https://img.shields.io/badge/Setup-One_command-AA0000?style=for-the-badge&labelColor=000000)](#with-the-script-recommended) [![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge&labelColor=000000)](LICENSE) [![Xen Cyber Academy: get early access](https://img.shields.io/badge/Xen_Cyber_Academy-Early_access-007A7A?style=for-the-badge&labelColor=000000)](https://xen.world/academy)
 
 # hacking-lab
 
@@ -20,8 +20,8 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 
 - [Build the VM](#build-the-vm)
 - [Install the tools](#install-the-tools)
+  - [With the script (recommended)](#with-the-script-recommended)
   - [With an AI agent](#with-an-ai-agent)
-  - [With the script](#with-the-script)
   - [Update it or change it](#update-it-or-change-it)
   - [Built-in protection](#built-in-protection)
 - [What a fresh lab looks like](#what-a-fresh-lab-looks-like)
@@ -73,9 +73,32 @@ You can add any of these packs to either one:
 - **network** - [FreeRDP](https://www.freerdp.com) and [smbclient](https://www.samba.org) for Windows machines, [ProxyChains](https://github.com/rofl0r/proxychains-ng) to send any tool through a proxy, and [socat](http://www.dest-unreach.org/socat/) to connect and forward almost anything.
 - **terminal** - [fzf](https://github.com/junegunn/fzf) and [ripgrep](https://github.com/BurntSushi/ripgrep) for fast searching, [rlwrap](https://github.com/hanslub42/rlwrap) for history in basic shells, and [ExifTool](https://exiftool.org) for hidden details in files. It adds [zsh](https://www.zsh.org) too, which a fresh lab always has.
 
+### With the script (recommended)
+
+This is the easiest way. Open a terminal in your Ubuntu VM and paste this in:
+
+```bash
+sudo apt update && sudo apt install -y git
+git clone https://github.com/haccer/hacking-lab.git
+cd hacking-lab && bash setup.sh
+```
+
+![The setup in a terminal, with a colorful progress bar at 49% and a smaller bar for each group of tools](assets/screenshots/installer.webp)
+
+It asks what you want, then shows you the progress. You can close the window and it keeps installing. To skip the questions, put your answers in the command:
+
+```bash
+bash setup.sh --fresh --with all
+bash setup.sh --tools
+bash setup.sh --with notes,network
+bash setup.sh --tools --with all
+```
+
+After a fresh lab, log out and back in to see the Apps menu.
+
 ### With an AI agent
 
-[AGENTS.md](AGENTS.md) tells an AI agent how to run the script for you and fix anything that breaks. It asks which setup you want and whether to add the extra software, and does the rest.
+Already use a coding agent? It can set up the lab for you instead. [AGENTS.md](AGENTS.md) tells it how to run the script and fix anything that breaks. It asks which setup you want and whether to add the extra software, and does the rest.
 
 The agent runs on your own computer and sets up the VM from there, so you don't have to sign in to anything inside the VM. These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
 
@@ -101,32 +124,9 @@ The agent runs on your own computer and sets up the VM from there, so you don't 
 
 It asks you two multiple choice questions. Then it gives you one command to paste, and you type the VM's password. That's all you have to do.
 
-### With the script
-
-Don't want to use an agent? Run the script inside the VM yourself:
-
-```bash
-sudo apt update && sudo apt install -y git
-git clone https://github.com/haccer/hacking-lab.git
-cd hacking-lab && bash setup.sh
-```
-
-![The setup in a terminal, with a colorful progress bar at 49% and a smaller bar for each group of tools](assets/screenshots/installer.webp)
-
-It asks what you want, then shows you the progress. You can close the window and it keeps installing. To skip the questions, put your answers in the command:
-
-```bash
-bash setup.sh --fresh --with all
-bash setup.sh --tools
-bash setup.sh --with notes,network
-bash setup.sh --tools --with all
-```
-
-After a fresh lab, log out and back in to see the Apps menu.
-
 ### Update it or change it
 
-When it's done, `LAB.md` in the VM's home folder lists what was installed. If you used an agent, open the same folder on your computer and say "Update my hacking lab." If you ran the script yourself, go to the `hacking-lab` folder in the VM:
+When it's done, `LAB.md` in the VM's home folder lists what was installed. To change anything, go to the `hacking-lab` folder in the VM. If you used an agent, open the same folder on your own computer instead and say "Update my hacking lab."
 
 | Command | What it does |
 | --- | --- |
