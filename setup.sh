@@ -1,7 +1,9 @@
 #!/bin/bash
 # Sets up a hacking lab on Ubuntu (Intel/AMD or ARM64). There are two ways to run it:
 #
-#   bash setup.sh            A fresh lab: the tools, a menu sorted by category, zsh, a wallpaper and dark
+#   bash setup.sh            Asks what you want, then shows the progress. The answers can also be options:
+#
+#   bash setup.sh --fresh    A fresh lab: the tools, a menu sorted by category, zsh, a wallpaper and dark
 #                            theme, and Ubuntu's office, mail, media and game apps removed. Best for a new VM.
 #   bash setup.sh --tools    Only the tools. Your menus, shell, wallpaper, theme and apps stay as they are.
 #
@@ -176,7 +178,7 @@ E
 
 system_part() {
   [ "$(id -u)" = 0 ] || { echo "Run: sudo bash setup.sh --system"; exit 1; }
-  mkdir -p $SYS; : > $SYS/status; chmod 755 $SYS; rm -f $APT_DONE
+  mkdir -p $SYS/running; : > $SYS/status; chmod 755 $SYS $SYS/running; rm -f $APT_DONE $SYS/running/* $SYS/apt
   exec > >(tee -a $SYS/system.log) 2>&1
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
   local apt="apt-get -y -q -o DPkg::Lock::Timeout=600" p helper failed=()
@@ -205,12 +207,12 @@ system_part() {
     libkrb5-dev libreadline-dev libyaml-dev libcurl4-openssl-dev libicu-dev libcapstone-dev
     python3-pyelftools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap hashcat
     pocl-opencl-icd krb5-user adb bubblewrap $helper"
-  $apt update
+  : > $SYS/running/ubuntu-packages; $apt update
   # All at once is fast. If one package is missing, fall back to one at a time.
-  if ! $apt install $pkgs; then
+  if ! $apt -o APT::Status-Fd=5 install $pkgs 5> $SYS/apt; then
     for p in $pkgs; do $apt install "$p" || failed+=("$p"); done
   fi
-  touch $APT_DONE
+  touch $APT_DONE; rm -f $SYS/running/ubuntu-packages; : > $SYS/running/docker
   if [ ${#failed[@]} = 0 ]; then echo "OK ubuntu-packages" >> $SYS/status
   else echo "FAILED ubuntu-packages: ${failed[*]}" >> $SYS/status; fi
 
@@ -226,7 +228,7 @@ system_part() {
     $apt update
     $apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   )
-  if [ $? = 0 ]; then echo "OK docker"; else echo "FAILED docker"; fi >> $SYS/status
+  if [ $? = 0 ]; then echo "OK docker"; else echo "FAILED docker"; fi >> $SYS/status; rm -f $SYS/running/docker
   # Docker waits until something uses it, instead of starting with the VM. This is only done once, and never
   # to a Docker that was here before a tools-only install.
   if [ ! -e $SYS/docker-on-demand ] && { [ "$MODE" = fresh ] || [ -z "$had" ]; }; then
@@ -240,7 +242,7 @@ system_part() {
     say "Firefox's homepage"
     if firefox_home; then echo "OK firefox-home"; else echo "FAILED firefox-home"; fi >> $SYS/status
     say "Removing apps you don't need here"
-    remove_bloat; echo "OK remove-bloat" >> $SYS/status
+    : > $SYS/running/remove-bloat; remove_bloat; echo "OK remove-bloat" >> $SYS/status; rm -f $SYS/running/remove-bloat
   fi
   if want zsh; then
     if [ -x /usr/bin/zsh ] && [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && usermod -s /usr/bin/zsh "$SUDO_USER"
@@ -259,9 +261,9 @@ big_part() {
   export DEBIAN_FRONTEND=noninteractive HOME=/root
   STATE=$SYS; mkdir -p $SYS/api
   step() {
-    local n=$1; shift
+    local n=$1; shift; : > "$SYS/running/$n"
     ( set -e; "$@" ) > "$SYS/$n.log" 2>&1
-    if [ $? = 0 ]; then echo "OK $n"; else echo "FAILED $n"; fi >> $SYS/status
+    if [ $? = 0 ]; then echo "OK $n"; else echo "FAILED $n"; fi >> $SYS/status; rm -f "$SYS/running/$n"
   }
   juice() {      # only downloaded. The juice-shop command starts it.
     docker rm -f juice-shop 2>/dev/null || true      # older versions of this script left it running
@@ -321,9 +323,9 @@ big_part() {
 # ---------------------------------------------------------------------------
 
 run() {  # run NAME COMMAND...   logs it and records whether it worked
-  local n=$1 t=$SECONDS rc; shift
+  local n=$1 t=$SECONDS rc; shift; : > "$STATE/running/$n"
   ( set -e; "$@" ) > "$STATE/logs/$n.log" 2>&1 < /dev/null; rc=$?
-  if [ $rc = 0 ]; then echo "OK $n $((SECONDS-t))s"; else echo "FAILED $n $((SECONDS-t))s"; fi >> "$STATE/status"
+  if [ $rc = 0 ]; then echo "OK $n $((SECONDS-t))s"; else echo "FAILED $n $((SECONDS-t))s"; fi >> "$STATE/status"; rm -f "$STATE/running/$n"
 }
 bg() {   # same, in the background, with at most $POOL at once
   while [ "$(jobs -rp | wc -l)" -ge "${POOL:-6}" ]; do wait -n; done
@@ -530,7 +532,7 @@ assetnote() {   # the full set is about 15 GB of monthly copies, so take the man
   month=$(wget -qO- $u/automated/ | grep -oE '20[0-9]{2}_[0-9]{2}_[0-9]{2}' | sort -u | tail -1); [ -n "$month" ]
   { wget -qO- $u/manual/    | grep -oE 'href="[^"/]+"'                  | cut -d'"' -f2 | sed 's/^/manual /'
     wget -qO- $u/automated/ | grep -oE "href=\"[^\"/]*${month}[^\"/]*\"" | cut -d'"' -f2 | sed 's/^/automated /'
-  } | xargs -P 6 -L 1 bash -c 'wget -q -c -P "'"$d"'/$0" "'"$u"'/$0/$1"'
+  } | xargs -P 6 -L 1 bash -c 'get() { wget -nv -c -P "'"$d"'/$0" "'"$u"'/$0/$1"; }; get "$@" || { sleep 5; get "$@"; } || { sleep 15; get "$@"; }'
 }
 shell_path() {
   local rc line='for d in "$HOME/.local/bin" "$HOME/go/bin"; do case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac; done'
@@ -577,19 +579,27 @@ if [ \"\$1\" = stop ]; then exec \$c stop; fi
 
 user_part() {
   [ "$(id -u)" != 0 ] || { echo "Run this part without sudo."; exit 1; }
-  mkdir -p "$STATE"/{api,logs,tmp,versions} "$BIN" "$TOOLS" "$LISTS" "$HOME/go/bin"
+  mkdir -p "$STATE"/{api,logs,running,tmp,versions} "$BIN" "$TOOLS" "$LISTS" "$HOME/go/bin"
   exec 9> "$STATE/lock"; flock -n 9 || { echo "The setup is already running."; exit 1; }
-  rm -rf "$STATE"/tmp/*; : > "$STATE/status"; echo "START $(date '+%F %T')" >> "$STATE/status"
+  rm -rf "$STATE"/tmp/* "$STATE"/running/*; : > "$STATE/status"; echo "START $(date '+%F %T')" >> "$STATE/status"
   export PATH="$BIN:$HOME/.local/go/bin:$HOME/go/bin:$PATH"
   run shell-path shell_path
   run sandbox sandbox_command
   [ "$MODE" = tools ] || { run look look set; run homepage home_page; }
 
-  # Their makers' own downloads. TruffleHog, Sliver and Titus are written in Go, but "go install" can't build them.
+  # Their makers' own downloads, when that's also the latest version. It's much faster than building them here.
   # pspy runs on other machines, so it comes ready for each kind. These don't need the Ubuntu packages, so they start right away.
   ( POOL=8
     bg trufflehog   release trufflehog trufflesecurity/trufflehog "_linux_$GOARCH\.tar\.gz$" bins trufflehog
     bg sliver       release sliver BishopFox/sliver "^sliver-server_linux-$GOARCH$" raw "$BIN/sliver-server"
+    for t in httpx katana; do bg $t release $t projectdiscovery/$t "^${t}_[0-9.]+_linux_$GOARCH\.zip$" bins $t; done
+    bg ffuf         release ffuf ffuf/ffuf "^ffuf_[0-9.]+_linux_$GOARCH\.tar\.gz$" bins ffuf
+    bg subjack      release subjack haccer/subjack "^subjack-linux-$GOARCH$" raw "$BIN/subjack"
+    bg pphack       release pphack edoardottt/pphack "^pphack_[0-9.]+_linux_$GOARCH\.zip$" bins pphack
+    bg sj           release sj BishopFox/sj "^sj_Linux_$UARCH\.tar\.gz$" bins sj
+    bg cloudfox     release cloudfox BishopFox/cloudfox "^cloudfox-linux-$GOARCH\.zip$" bins cloudfox
+    bg azurehound   release azurehound SpecterOps/AzureHound "^AzureHound_v[0-9.]+_linux_$GOARCH\.zip$" bins azurehound
+    for t in proxy agent; do bg ligolo-$t release ligolo-$t nicocha30/ligolo-ng "^ligolo-ng_${t}_[0-9.]+_linux_$GOARCH\.tar\.gz$" bins $t:ligolo-$t; done
     bg safe-chain   safe_chain
     bg titus        titus
     bg cyberchef    release cyberchef gchq/CyberChef "\.zip$" cyberchef_
@@ -646,50 +656,46 @@ E
     wait; run wpscan gem_tool wpscan
     wait ) &
 
-  # Things that have to be built. One at a time, so a small VM doesn't run out of memory.
-  ( wait_for() { until grep -qE "^(OK|FAILED) $1 " "$STATE/status"; do sleep 1; done; }
-    wait_for go
-    mkdir -p "$CACHE/tmp"; export TMPDIR=$CACHE/tmp         # Ubuntu's /tmp is in memory, and too small for the big ones
+  # Tools whose download is behind their code, or doesn't fit every VM, so they're built here. Two lanes, one at a time in each, so a
+  # small VM doesn't run out of memory.
+  wait_for() { until grep -qE "^(OK|FAILED) $1 " "$STATE/status"; do sleep 1; done; }
+  mkdir -p "$CACHE/tmp"                                     # Ubuntu's /tmp is in memory, and too small for the big ones
+  ( export TMPDIR=$CACHE/tmp
+    run heimdall rust_tool Jon-Becker/heimdall-rs heimdall-cli
+    run john john; run firepwn firepwn; wait_for ghidra; run ghidra-native ghidra_native ) &
+  local others=$!
+  ( export TMPDIR=$CACHE/tmp; wait_for go
     export GOGC=50 GOFLAGS='-p=3 -modcacherw' GOMODCACHE=$CACHE/gomod GOCACHE=$CACHE/go
-    # @HEAD is for tools whose last release is months behind their code, and for AzureHound, whose version numbers Go can't use
-    while read -r name path bin; do run "$name" go_tool "$path" "$bin"; done <<'E'
-subfinder projectdiscovery/subfinder/v2/cmd/subfinder@HEAD
-httpx projectdiscovery/httpx/cmd/httpx@latest
-katana projectdiscovery/katana/cmd/katana@latest
-interactsh projectdiscovery/interactsh/cmd/interactsh-client@HEAD
-nuclei projectdiscovery/nuclei/v3/cmd/nuclei@HEAD
-ffuf ffuf/ffuf/v2@HEAD
-subjack haccer/subjack@latest
-pphack edoardottt/pphack/cmd/pphack@latest
-sj BishopFox/sj@latest
+    while read -r name path; do run "$name" go_tool "$path"; done <<'E'
 jsluice BishopFox/jsluice/cmd/jsluice@latest
 snowpick BishopFox/snowpick@latest
 sourcemapper denandz/sourcemapper@latest
-surf assetnote/surf/cmd/surf@latest
 hakoriginfinder hakluke/hakoriginfinder@latest
-vespasian praetorian-inc/vespasian/cmd/vespasian@latest
-ligolo-proxy nicocha30/ligolo-ng/cmd/proxy@latest ligolo-proxy
-ligolo-agent nicocha30/ligolo-ng/cmd/agent@latest ligolo-agent
-azurehound SpecterOps/AzureHound/v2@HEAD azurehound
+surf assetnote/surf/cmd/surf@latest
+vespasian praetorian-inc/vespasian/cmd/vespasian@HEAD
+interactsh projectdiscovery/interactsh/cmd/interactsh-client@HEAD
+subfinder projectdiscovery/subfinder/v2/cmd/subfinder@HEAD
+nuclei projectdiscovery/nuclei/v3/cmd/nuclei@HEAD
 E
-    ( export GOGC=40 GOFLAGS='-p=2 -modcacherw'; run cloudfox go_tool BishopFox/cloudfox@latest )     # the AWS code needs a lot of memory
-    run hadrian hadrian; run heimdall rust_tool Jon-Becker/heimdall-rs heimdall-cli
-    run firepwn firepwn; run john john
-    wait_for ghidra; run ghidra-native ghidra_native; rm -rf "$CACHE" ) &
+    run hadrian hadrian ) &
+  local gotools=$!
 
   wait $downloads
   [ "$MODE" = tools ] || run menu-first-pass build_menu       # so the lab is usable while the rest installs
-  wait
 
-  # The biggest downloads come last
+  # The biggest downloads, while the tools are being built
   ( POOL=3
     bg payloadsallthethings clone $GH/swisskyrepo/PayloadsAllTheThings "$LISTS/PayloadsAllTheThings"
-    bg nuclei-templates     nuclei -update-templates
     bg exploitdb            exploitdb
     bg defihacklabs         defihacklabs
     bg seclists             clone $GH/danielmiessler/SecLists "$LISTS/SecLists"
     bg assetnote            assetnote
-    wait )
+    wait_for nuclei
+    bg nuclei-templates     nuclei -update-templates
+    wait ) &
+  wait $others $gotools; rm -rf "$CACHE"
+  wait
+
   run safe-chain-on safe_chain_on
   if [ -n "$LAB_WAIT_APT" ]; then
     for _ in $(seq 360); do grep -q BIG-DONE $SYS/status 2>/dev/null && break; sleep 5; done
@@ -1189,21 +1195,269 @@ write_report() {
   } > "$HOME/LAB.md"
 }
 
-everything() {
-  check_machine
-  local free; free=$(df --output=avail -BG "$HOME" | tail -1 | tr -dc 0-9)
-  [ "$free" -ge 25 ] || [ -e "$STATE/status" ] || { echo "This needs about 25 GB free. You have $free GB."; exit 1; }
-  if [ "$MODE" = fresh ]; then echo "Setting up a fresh hacking lab."; else echo "Installing only the tools."; fi
-  [ -z "$PICKS" ] || echo "With: $PICKS"
-  echo "Type your password once, and the rest runs by itself."
-  sudo -v || exit 1
-  mkdir -p "$STATE"; echo "$MODE" > "$STATE/mode"; echo "$PICKS" > "$STATE/packs"
-  LAB_WAIT_APT=1 setsid nohup bash "$SELF" --user > "$STATE/setup.log" 2>&1 < /dev/null &
-  sudo LAB_NOT_A_VM="$LAB_NOT_A_VM" LAB_MODE="$MODE" LAB_PICKS="$PICKS" bash "$SELF" --system
-  echo; echo "You can close this window now. The rest keeps installing by itself."
-  echo "To check on it: bash $SELF --status"
-  [ "$MODE" = tools ] || echo "When it's finished, log out of the VM and back in. That's when the Apps menu appears."
-  echo
+screen_code() { cat <<'LAB_SCREEN'
+# The setup's screen: the questions, then live progress. It only reads the files the setup writes, so it can't slow
+# the install down or break it, and closing it changes nothing. "ask" prints the answers, "watch" shows the progress.
+import math, os, re, select, shutil, signal, sys, termios, time, tty
+
+STATE, SYS = os.environ["STATE"], os.environ["SYS"]
+FRESH, PICKS = os.environ.get("MODE") != "tools", os.environ.get("PICKS", "").split()
+TRUE = os.environ.get("COLORTERM") in ("truecolor", "24bit") or "VTE_VERSION" in os.environ
+STOPS = [(38, 139, 255), (124, 84, 255), (226, 70, 200), (255, 122, 70)]    # the wallpaper: blue, violet, pink, orange
+WHITE, SOFT, FAINT, TRACK, GOOD, BAD = (240, 240, 245), (178, 178, 192), (134, 134, 152), (70, 70, 86), (64, 206, 160), (255, 92, 92)
+LOGO = ["█   █ ▄▀▀▀▄ ▄▀▀▀▀ █ ▄▀  █ █▄  █ ▄▀▀▀▀    █    ▄▀▀▀▄ █▀▀▀▄", "█▀▀▀█ █▀▀▀█ █     █▀▄   █ █ ▀▄█ █  ▀█    █    █▀▀▀█ █▀▀▀▄", "▀   ▀ ▀   ▀  ▀▀▀▀ ▀  ▀  ▀ ▀   ▀  ▀▀▀▀    ▀▀▀▀ ▀   ▀ ▀▀▀▀ "]
+SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+# Every step, by what it's for. A number is about how many seconds it takes, when that's a lot, so the bar moves evenly.
+GROUPS = [
+    ("Ubuntu", "ubuntu-packages:120 docker:30 burp-browser shell-path pip go:8"),
+    ("Your desktop", "look homepage menu-first-pass menu firefox-home remove-bloat:15 zsh"),
+    ("Protection", "sandbox safe-chain:20 safe-chain-on"),
+    ("Recon", "subfinder:35 httpx:4 katana:4 interactsh:15 nuclei:110 nuclei-templates:9 hakoriginfinder surf:20 chromium:20"),
+    ("Web and APIs", "burp:50 ffuf dirsearch:9 sqlmap ssrfmap:7 badsecrets:18 recollapse reset-tolkien:15 malicious-pdf phpggc ysoserial:20 "
+     "pphack h2spacex:7 schemathesis:9 clairvoyance sj vespasian:18 hadrian:8 aura-inspector firepwn:17 wpscan:27 juice-shop:20"),
+    ("Code and secrets", "trufflehog:8 git-dumper:8 gato-x:10 supplyshark:8 jsluice:12 titus:3 semgrep:20 semgrep-rules sourcemapper subjack"),
+    ("Office networks", "impacket:14 netexec:57 certipy:16 adidnsdump coercer:14 manspider:20 krbrelayx:9 sccmhunter:29 responder:7 "
+     "bloodhound:60 evil-winrm:30 snowpick ligolo-proxy ligolo-agent sliver:30"),
+    ("Cloud", "cloudfox:6 azurehound pacu:50"),
+    ("Computers", "metasploit:90 john:34 exploitdb:8 pspy64 pspy64s pspy32 pspy32s peass-linpeas.sh peass-winPEASany.exe "
+     "peass-winPEASx64.exe peass-winPEASx86.exe peass-winPEAS.bat"),
+    ("Apps and phones", "ghidra:55 ghidra-native:33 jadx:9 pwndbg:7 frida-tools:5 frida-scripts objection:5 hermes-dec blutter mobsf:60"),
+    ("Crypto", "foundry:10 slither-analyzer:11 heimdall:110 defihacklabs:3"),
+    ("Notes and lists", "obsidian:10 vscode:15 cyberchef seclists:50 payloadsallthethings assetnote:17"),
+]
+STEPS, TITLE = {}, {}
+for title, names in GROUPS:
+    for n in names.split():
+        n, _, w = n.partition(":")
+        if not FRESH and n in "look homepage menu-first-pass menu firefox-home remove-bloat".split(): continue
+        if n in ("obsidian", "vscode") and n not in PICKS or n == "zsh" and not FRESH and n not in PICKS: continue
+        STEPS[n], TITLE[n] = int(w or 2), title
+
+
+def sgr(c, bold=False):
+    if TRUE: k = "38;2;%d;%d;%d" % c
+    else: k = "38;5;%d" % (16 + 36 * round(c[0] / 51) + 6 * round(c[1] / 51) + round(c[2] / 51))
+    return f"\033[0;{'1;' if bold else ''}{k}m"
+def blend(t, light=1.0):
+    t = min(max(t, 0), 1) * (len(STOPS) - 1); i = min(int(t), len(STOPS) - 2); f = t - i
+    return tuple(int((a + (b - a) * f) * light) for a, b in zip(STOPS[i], STOPS[i + 1]))
+def paint(text, start=0.0, end=1.0, bold=False):
+    return "".join(sgr(blend(start + (end - start) * i / max(len(text) - 1, 1)), bold) + ch for i, ch in enumerate(text)) + "\033[0m"
+def text(s, c=WHITE, bold=False): return sgr(c, bold) + s + "\033[0m"
+def width(s): return len(re.sub(r"\033\[[0-9;]*m", "", s))
+def pad(s, n): return s + " " * max(0, n - width(s))
+def clock(s): return "%d:%02d" % divmod(int(max(s, 0)), 60)
+def bar(part, w, start=0.0, end=1.0):
+    full = part * w; out = ""
+    for i in range(w): out += sgr(blend(start + (end - start) * i / max(w - 1, 1)) if i < full else TRACK) + ("━" if i + 0.5 < full or i >= full else "╸")
+    return out + "\033[0m"
+
+def wave(w, h, t, lit):
+    """The lab's wallpaper in dots. Everything left of `lit` (0 to 1) is in color."""
+    cells = [[0] * w for _ in range(h)]; dots = ((1, 8), (2, 16), (4, 32), (64, 128)); H = h * 4
+    for line in range(7):
+        depth = line / 6; top = H * (0.30 + 0.62 * depth); size = H * (0.13 + 0.14 * depth)
+        for x in range(w * 2):
+            y = int(top + size * (math.sin(x * 0.045 + line * 0.55 + t * 1.1) + 0.5 * math.sin(x * 0.021 - t * 0.7 + line)))
+            if 0 <= y < H: cells[y // 4][x // 2] |= dots[y % 4][x % 2]
+    rows = []
+    for r, row in enumerate(cells):
+        out, last = "", None
+        for x, bits in enumerate(row):
+            p = x / max(w - 1, 1)
+            c = blend(p, 0.72 + 0.28 * r / max(h - 1, 1)) if p <= lit else (52, 52, 66)
+            if bits and c != last: out += sgr(c); last = c
+            out += chr(0x2800 + bits) if bits else " "
+        rows.append(out + "\033[0m")
+    return rows
+
+
+class Screen:
+    def __enter__(self):
+        self.fd = os.open("/dev/tty", os.O_RDWR); self.old = termios.tcgetattr(self.fd); tty.setcbreak(self.fd)
+        self.out = os.fdopen(os.dup(self.fd), "w", encoding="utf-8"); self.put("\033[?1049h\033[?25l\033[2J")
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(1)); signal.signal(signal.SIGHUP, lambda *_: sys.exit(1))
+        return self
+    def __exit__(self, *_):
+        self.put("\033[0m\033[?25h\033[?1049l"); termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old)
+    def put(self, s): self.out.write(s); self.out.flush()
+    def size(self): s = os.get_terminal_size(self.fd); return s.columns, s.lines
+    def draw(self, rows):
+        w, h = self.size(); rows = rows[:h]
+        self.put("\033[?2026h\033[H" + "\r\n".join(r + "\033[0m\033[K" for r in rows) + "\033[J\033[?2026l")
+    def key(self, wait):
+        if not select.select([self.fd], [], [], wait)[0]: return ""
+        k = os.read(self.fd, 16).decode(errors="ignore")
+        return {"\033[A": "up", "\033OA": "up", "k": "up", "\033[B": "down", "\033OB": "down", "j": "down", "\t": "down",
+                "\r": "enter", "\n": "enter", " ": "space", "\033": "esc"}.get(k, k.lower())
+
+def frame(w): return min(w - 4, 120)
+def top(w, t, lit, right=("", ""), h=4):
+    W = frame(w); L = "  "; rows = [""]
+    for i, l in enumerate(LOGO):
+        r = right[i] if i < len(right) else ""; rows.append(L + pad(paint(l), W - width(r)) + r)
+    return rows + [L + r for r in wave(W, h, t, lit)]
+
+
+# --- the questions -----------------------------------------------------------------------------------------------
+EXTRAS = [("Notes", "Obsidian and KeePassXC", "obsidian keepassxc"), ("Code", "VS Code", "vscode"),
+          ("Network", "FreeRDP, smbclient, ProxyChains and socat", "freerdp smbclient proxychains socat"),
+          ("Terminal", "fzf, ripgrep, rlwrap, ExifTool and zsh", "fzf ripgrep rlwrap exiftool zsh")]
+
+def ask():
+    mode, more, on, page, at, t0 = None, None, set(range(4)), 0, 0, time.time()
+    with Screen() as s:
+        while True:
+            w, h = s.size(); t = time.time() - t0; W = frame(w)
+            if page == 0:
+                q, note = "How should I set it up?", "↑ ↓ to move   Enter to pick   q to quit"
+                items = [("Fresh lab", "Every tool, plus a sorted Apps menu, a dark theme and a wallpaper.", "Best for a new VM."),
+                         ("Only the tools", "Every tool. Your menus, theme and apps stay as they are.", "Best for an Ubuntu you already use.")]
+            elif page == 1:
+                q, note = "Want the extra apps too?", "↑ ↓ to move   Enter to pick   Esc to go back"
+                items = [("All of them", "Obsidian, KeePassXC, VS Code, and extras for networks and the terminal.", ""),
+                         ("None", "Only the lab's own tools.", ""), ("Let me choose", "Pick them by group.", "")]
+            else:
+                q, note = "Pick your extras", "↑ ↓ to move   Space to turn on or off   Enter to start   Esc to go back"
+                items = [(("● " if i in on else "○ ") + a, b, "") for i, (a, b, _) in enumerate(EXTRAS)]
+            rows = top(w, t, min(1, t / 0.9), h=min(8, max(2, h - 20))) + ["", "  " + text(q, WHITE, True), ""]
+            for i, (a, b, c) in enumerate(items):
+                me = i == at; edge = sgr(blend(i / max(len(items) - 1, 1) * 0.8)) + ("▌ " if me else "  ")
+                rows.append("  " + edge + text(a, WHITE if me else SOFT, me))
+                rows.append("  " + edge + text(b[:W - 4], SOFT if me else FAINT))
+                if c and h >= 22: rows.append("  " + edge + text(c, SOFT if me else FAINT))
+                if h >= 24 or len(items) < 4: rows.append("")
+            rows += ["  " + text(note, FAINT)]
+            s.draw(rows); k = s.key(0.07)
+            if k == "up": at = (at - 1) % len(items)
+            elif k == "down": at = (at + 1) % len(items)
+            elif k == "q": return None
+            elif k == "esc" and page: page, at = page - 1, 0
+            elif k == "space" and page == 2: on ^= {at}
+            elif k == "enter":
+                if page == 0: mode, page, at = ("fresh", "tools")[at], 1, 0
+                elif page == 1 and at < 2: return mode, " ".join(e[2] for e in EXTRAS) if at == 0 else ""
+                elif page == 1: page, at = 2, 0
+                else: return mode, " ".join(EXTRAS[i][2] for i in sorted(on))
+
+
+# --- live progress -----------------------------------------------------------------------------------------------
+def read(p):
+    try: return open(p, errors="replace").read()
+    except OSError: return ""
+def busy():
+    now, out = time.time(), []
+    for d in (STATE, SYS):
+        try: out += [(e.stat().st_mtime, e.name, d) for e in os.scandir(d + "/running")]
+        except OSError: pass
+    return sorted(out)
+def apt():
+    m = re.findall(r"^(dlstatus|pmstatus):([^:]*):([\d.]+):(.*)$", read(SYS + "/apt")[-4000:], re.M)
+    if not m: return 0, "Getting ready"
+    kind, pkg, p, what = m[-1]
+    return (float(p) * 0.35 if kind == "dlstatus" else 35 + float(p) * 0.65) / 100, "Downloading" if kind == "dlstatus" else what
+
+class Work:
+    def look(self):
+        self.lines = [l for l in (read(SYS + "/status") + read(STATE + "/status")).splitlines() if l]
+        self.done, self.bad, self.checks = {}, [], 0
+        for l in self.lines:
+            a = l.split(None, 1)
+            if a[0] in ("OK", "FAILED") and len(a) > 1:
+                if a[1].startswith("check: "): self.checks += 1; name = a[1]
+                else: name = a[1].split()[0].rstrip(":"); self.done[name] = a[0] == "OK"
+                if a[0] == "FAILED": self.bad.append(re.sub(r" \d+s$", "", a[1]))
+        self.busy = busy(); self.over = any(l.startswith("ALL-DONE") for l in self.lines)
+        m = re.search(r"^START (.+)$", "\n".join(self.lines), re.M)
+        self.start = time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M:%S")) if m else time.time()
+        self.part = {}
+        for at, n, _ in self.busy:
+            if n not in STEPS: continue
+            self.part[n] = apt()[0] if n == "ubuntu-packages" else 0.92 * (1 - math.exp(-(time.time() - at) / STEPS[n]))
+        total = sum(STEPS.values()); got = sum(w * (1 if n in self.done else self.part.get(n, 0)) for n, w in STEPS.items())
+        self.share = 1 if self.over else 0.99 * got / total
+        return self
+    def group(self, title):
+        names = [n for n in STEPS if TITLE[n] == title]; got = [n for n in names if n in self.done]
+        w = sum(STEPS[n] for n in names); p = sum(STEPS[n] * (1 if n in self.done else self.part.get(n, 0)) for n in names)
+        return p / w if w else 1, len(got), len(names), any(not self.done[n] for n in got)
+
+def log_tail(work, n, w):
+    for _, name, d in reversed(work.busy):
+        l = [re.sub(r"\033\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f]", "", x) for x in read(f"{d}/{'logs/' if d == STATE else ''}{name}.log")[-6000:].splitlines()]
+        l = [x for x in l if x.strip()]
+        if l: return [text(name, SOFT, True)] + [text(x[:w], FAINT) for x in l[-(n - 1):]]
+    return [text("Nothing to show yet.", FAINT)]
+
+def watch():
+    shown, log, t0, work, seen = 0.0, False, time.time(), Work().look(), 0
+    with Screen() as s:
+        while True:
+            now = time.time(); w, h = s.size(); W = frame(w)
+            if now - seen > 0.4: work.look(); seen = now
+            shown += (work.share - shown) * 0.18
+            if work.over and work.share - shown < 0.002: break
+            names = [g for g, _ in GROUPS if any(TITLE[n] == g for n in STEPS)]; half = (len(names) + 1) // 2
+            done = sum(n in work.done for n in STEPS); pct = "%d%%" % (shown * 100)
+            fail = text(f"{len(work.bad)} failed  ", BAD) if work.bad else ""
+            tall = max(0, min(9, h - 23))
+            rows = top(w, now - t0, shown, (paint(pct, shown, shown, True), text(clock(now - work.start), SOFT), fail + text(f"{done} of {len(STEPS)}", SOFT)), tall)
+            rows += ["  " + bar(shown, W), ""]
+            room = h - len(rows) - half - 3
+            two = W >= 70; col = (W - 4) // 2 if two else W
+            def line(g):
+                p, a, b, bad = work.group(g); i = names.index(g) / max(len(names) - 1, 1); full = a == b
+                mark = text("✗ " if bad else "✓ ", BAD if bad else GOOD) if full else "  "
+                return mark + pad(text(g, WHITE if 0 < p < 1 else SOFT), 18) + bar(p, max(col - 27, 6), i * 0.7, i * 0.7 + 0.3) + text(f" {a:>2}/{b:<2}", SOFT if a else FAINT)
+            if two:
+                for i in range(half): rows.append("  " + pad(line(names[i]), col + 4) + (line(names[i + half]) if i + half < len(names) else ""))
+            else: rows += ["  " + line(g) for g in names]; room -= len(names) - half
+            rows.append("")
+            if room > 0:
+                live = []
+                for at, n, _ in work.busy[-room * 2:] if not log else []:
+                    what = n.replace("peass-", "")
+                    if n == "ubuntu-packages": what += "  " + apt()[1]
+                    age = int(now - at); live.append(paint(SPIN[int(now * 11 + len(live)) % 10], 0.3, 1) + " " + text(what[:col - 12], WHITE) + text(f"  {clock(age)}" if age > 2 else "", FAINT))
+                if log: rows += ["  " + x for x in log_tail(work, room, W)]
+                elif two: rows += ["  " + pad(live[i], col + 4) + (live[i + 1] if i + 1 < len(live) else "") for i in range(0, len(live), 2)]
+                else: rows += ["  " + x for x in live[:room]]
+                if not live and not log: rows.append("  " + text("Making sure every tool starts" if work.checks else "Starting up", SOFT) + text(f"  {work.checks} checked" if work.checks else "", FAINT))
+            rows = rows[:h - 2]; rows += [""] * (h - 2 - len(rows))
+            rows += ["", "  " + text("l", SOFT) + text(" hide the log   " if log else " show the log   ", FAINT) + text("q", SOFT) + text(" close this screen, and it keeps installing", FAINT)]
+            s.draw(rows); k = s.key(0.09)
+            if k == "l": log = not log
+            if k in ("q", "esc"): return False
+    return True
+
+def finish():
+    work = Work().look(); w = shutil.get_terminal_size().columns; end = next((l[9:] for l in work.lines if l.startswith("ALL-DONE")), None)
+    took = time.mktime(time.strptime(end, "%Y-%m-%d %H:%M:%S")) - work.start if end else 0
+    print("\n".join(top(w, 1.5, 1, ("", "", ""), 3)))
+    good = sum(work.done.values()); print("\n  " + paint("Your lab is ready.", 0, 0.7, True) + text(f"  {good} steps in {clock(took)}, and {work.checks} tools checked." if took else "", SOFT))
+    for b in work.bad: print("  " + text("✗ ", BAD) + text(b, WHITE))
+    if work.bad: print("  " + text("Run setup.sh again to retry. The logs are in ~/.hacking-lab/logs.", SOFT))
+    print("\n  " + text("Log out and back in, and your tools are in the Apps menu in the top bar." if FRESH else "Open a new terminal, and the tools are ready to use.", WHITE) + "\n")
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1] == "ask":
+            a = ask()
+            if not a: sys.exit(3)
+            print(a[0]); print(a[1])
+        elif watch(): finish()
+        else: print("\n  " + paint("It keeps installing.", 0, 0.7, True) + text("  To see this screen again: bash setup.sh --status\n", SOFT))
+    except KeyboardInterrupt: sys.exit(3 if sys.argv[1] == "ask" else 0)
+LAB_SCREEN
+}
+can_draw() {   # is there a person at a terminal that's big enough? Agents and small windows get plain text.
+  [ -t 0 ] && [ -t 1 ] && [ -z "$LAB_PLAIN" ] && [ "${TERM:-dumb}" != dumb ] && command -v python3 > /dev/null || return 1
+  local h w; read -r h w < <(stty size); [ "${w:-0}" -ge 60 ] && [ "${h:-0}" -ge 20 ]
+}
+screen() { STATE=$STATE SYS=$SYS MODE=$MODE PICKS=$PICKS python3 -I -X utf8 <(screen_code) "$1"; }
+follow() {     # shows the progress until it's done
+  if can_draw && screen watch; then return; fi
   while read -r line; do
     echo "$line"; case $line in ALL-DONE*) break ;; esac
   done < <(exec tail -n +1 -f "$STATE/status")
@@ -1213,12 +1467,35 @@ everything() {
   else echo "Open a new terminal, and the tools are ready to use."; fi
 }
 
+everything() {
+  check_machine
+  local free answers; free=$(df --output=avail -BG "$HOME" | tail -1 | tr -dc 0-9)
+  if [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then echo "It's already running."; follow; return; fi
+  [ "$free" -ge 25 ] || [ -e "$STATE/status" ] || { echo "This needs about 25 GB free. You have $free GB."; exit 1; }
+  if [ -z "$CHOSEN" ] && [ ! -e "$STATE/mode" ] && can_draw; then
+    answers=$(screen ask) || { echo "Nothing was installed."; exit 1; }
+    { read -r MODE; read -r PICKS; } <<< "$answers"
+  fi
+  if [ "$MODE" = fresh ]; then echo "Setting up a fresh hacking lab."; else echo "Installing only the tools."; fi
+  [ -z "$PICKS" ] || echo "With: $PICKS"
+  echo "Type your password once, and the rest runs by itself. You can even close this window."
+  sudo -v || exit 1
+  mkdir -p "$STATE"; echo "$MODE" > "$STATE/mode"; echo "$PICKS" > "$STATE/packs"; : > "$STATE/status"
+  # Both parts run on their own, so closing the window doesn't stop them
+  sudo systemctl reset-failed hacking-lab-system 2>/dev/null
+  sudo systemd-run -q --unit=hacking-lab-system --collect --setenv=SUDO_USER="$USER" --setenv=LAB_NOT_A_VM="$LAB_NOT_A_VM" \
+    --setenv=LAB_MODE="$MODE" --setenv=LAB_PICKS="$PICKS" /bin/bash "$SELF" --system || exit 1
+  LAB_WAIT_APT=1 setsid nohup bash "$SELF" --user > "$STATE/setup.log" 2>&1 < /dev/null &
+  follow
+}
+
+CHOSEN=
 while :; do
   case ${1:-} in
-    --fresh)  MODE=fresh; shift ;;
-    --tools)  MODE=tools; shift ;;
-    --with)   [ -n "${2:-}" ] || { echo "Say which packs, like: --with notes,network"; exit 1; }; pick "$2"; shift 2 ;;
-    --with=*) pick "${1#*=}"; shift ;;
+    --fresh)  MODE=fresh CHOSEN=1; shift ;;
+    --tools)  MODE=tools CHOSEN=1; shift ;;
+    --with)   [ -n "${2:-}" ] || { echo "Say which packs, like: --with notes,network"; exit 1; }; pick "$2"; CHOSEN=1; shift 2 ;;
+    --with=*) pick "${1#*=}"; CHOSEN=1; shift ;;
     *) break ;;
   esac
 done
@@ -1230,6 +1507,6 @@ case ${1:-} in
   --menu)   build_menu ;;
   --look)   mkdir -p "$STATE"; look force ;;
   --ubuntu-look) look reset ;;
-  --status) show_status ;;
-  *)        sed -n '2,28p' "$SELF"; exit 1 ;;
+  --status) if can_draw && [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then screen watch; else show_status; fi ;;
+  *)        sed -n '2,30p' "$SELF"; exit 1 ;;
 esac

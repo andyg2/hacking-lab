@@ -33,7 +33,7 @@ Don't offer them one by one. If they ask for only some, `--with` also takes pack
 
 ## 2. Run the script
 
-**Work out where you're running.** If you're already inside the Ubuntu VM, ask the user to run `bash setup.sh` with their options in their own terminal, because it needs their password. Then go to step 3.
+**Work out where you're running.** If you're already inside the Ubuntu VM, ask the user to run `bash setup.sh` with their options in their own terminal, because it needs their password. Without options it asks them the same two questions. Then go to step 3.
 
 **From the user's computer, work in the VM over SSH.** Everything gets installed in the VM. On the user's computer, only add an SSH key and one entry in `~/.ssh/config`.
 
@@ -59,9 +59,10 @@ Don't offer them one by one. If they ask for only some, `--with` also takes pack
    Windows has no `ssh-copy-id`, so write a version that works in PowerShell. Tell the user:
    - It asks if they trust the VM. Give them the fingerprint from `ssh-keyscan -t ed25519 <address> 2>/dev/null | ssh-keygen -lf -`, and tell them to type `yes` if it matches.
    - It asks for the VM's password twice, and nothing shows while they type. Never ask for the password yourself.
+   - After that they see a progress screen. They can close it, and it keeps installing.
    - That's all they have to do.
 
-Don't wait for them to tell you it's done. Keep checking until `ssh hacking-lab` works, then follow along with `bash ~/setup.sh --status`.
+Don't wait for them to tell you it's done. Keep checking until `ssh hacking-lab` works, then follow along with `ssh hacking-lab 'bash ~/setup.sh --status'`, which gives you plain text.
 
 ## 3. Fix what failed
 
@@ -96,7 +97,7 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 ## Good to know
 
 - **httpx:** ProjectDiscovery's tool and the Python `httpx` library both install a command called `httpx`. Theirs should be the one that runs.
-- **Where tools come from:** each one is installed the way its makers say to, at its newest version. When the published version is far behind the code, `setup.sh` takes the code from the repo instead: `@HEAD` for Go tools, `pip_repo` for Python ones. Go tools use `go install`, except TruffleHog, Sliver and Titus, which it can't build, and pspy, which runs on other machines. Go tools and heimdall-rs are compiled in the VM, one at a time, so they take the longest.
+- **Where tools come from:** each one is installed the way its makers say to, at its newest version. When a tool's download is also its latest version, `setup.sh` uses that (`release`), because it's fastest. When the published version is far behind the code, it takes the code from the repo instead: `go install` with `@HEAD` for Go tools, `pip_repo` for Python ones, `rust_tool` for heimdall-rs. Those are compiled in the VM, so nuclei and heimdall-rs take the longest.
 - **John the Ripper** isn't Ubuntu's package, because that one isn't the "jumbo" version, which has the `*2john` tools.
 - **pspy, linPEAS and winPEAS** run on the target, so they're only downloaded, to `~/tools/pspy` and `~/tools/peass`.
 - **hashcat:** a VM usually can't use the graphics card, so it's slow. Suggest installing it on the main computer as well.
@@ -120,4 +121,4 @@ If `~/LAB.md` already exists in the VM, the lab is set up. Get the newest versio
 
 `README.md`, `setup.sh` and its menu list have to match, except for the AI section, which is never installed. When you add or remove a tool, change all of them.
 
-Install a tool the way its own README says to. If its last release is months behind the code, use the repo. `go_tool`, `pip_tool`, `pip_repo`, `venv_tool`, `gem_tool`, `rust_tool` and `release` in `setup.sh` cover most tools.
+Install a tool the way its own README says to. Use its download if that's the latest version and there's one for both Intel and ARM64. If its last release is months behind the code, use the repo. `go install ...@latest` can get an old version when a project's version numbers don't fit Go's rules, so compare it with the release page. `go_tool`, `pip_tool`, `pip_repo`, `venv_tool`, `gem_tool`, `rust_tool` and `release` in `setup.sh` cover most tools.

@@ -111,9 +111,12 @@ git clone https://github.com/haccer/hacking-lab.git
 cd hacking-lab && bash setup.sh
 ```
 
-That sets up a fresh lab. For only the tools, or to add packs:
+![The setup in a terminal, with a colorful progress bar at 49% and a smaller bar for each group of tools](assets/screenshots/installer.webp)
+
+It asks what you want, then shows you the progress. You can close the window and it keeps installing. To skip the questions, put your answers in the command:
 
 ```bash
+bash setup.sh --fresh --with all
 bash setup.sh --tools
 bash setup.sh --with notes,network
 bash setup.sh --tools --with all
@@ -129,7 +132,7 @@ When it's done, `LAB.md` in the VM's home folder lists what was installed. If yo
 | --- | --- |
 | `git pull && bash setup.sh` | Updates everything. It remembers your setup and packs. |
 | `bash setup.sh --with code` | Adds a pack. |
-| `bash setup.sh --status` | Shows what worked and what failed. |
+| `bash setup.sh --status` | Shows the progress, then what worked and what failed. |
 | `bash setup.sh --look` | Sets the wallpaper and theme again. |
 | `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper, theme and scrolling. |
 
