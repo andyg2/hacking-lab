@@ -54,7 +54,8 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 
 1. Install a VM app: [UTM](https://mac.getutm.app) or [VMware Fusion](https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion) on a Mac, or [VirtualBox](https://www.virtualbox.org/wiki/Downloads) on Windows.
 2. Install [Ubuntu 26.04 LTS](https://ubuntu.com/download/desktop) in it. On an Apple Silicon Mac, get the ARM64 version. Give the VM at least 50 GB of disk and 6 GB of memory. The full lab takes about 21 GB.
-3. Take a snapshot before you install anything else. If you break something, you go back to it.
+3. Shut the VM down, remove the Ubuntu disc (the ISO file) from its CD/DVD drive in the VM's settings, and start it again.
+4. Take a snapshot before you install anything else. If you break something, you go back to it.
 
 Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
 
