@@ -135,7 +135,7 @@ When it's done, `LAB.md` in the `hacking-lab` folder lists what was installed. T
 | `bash setup.sh --with code` | Adds a pack. |
 | `bash setup.sh --status` | Shows the progress, then what worked and what failed. |
 | `bash setup.sh --look` | Sets the wallpaper and theme again. |
-| `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper, theme and scrolling. |
+| `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper, theme, fastfetch logo and scrolling. |
 
 ### Built-in protection
 
@@ -180,7 +180,9 @@ Firefox opens on this page. Paste in something you found, like a hash, a token o
 
 ![Firefox on the lab's homepage, with a search box that asks what you found and six columns of links](assets/screenshots/homepage.webp)
 
-It comes with these [wallpapers](wallpapers), all 4K, and starts with the first one. To switch, open Settings in the VM and go to Appearance. The icons, menu style, terminal colors and Firefox homepage are in [theme](theme).
+Type `fastfetch` in a terminal to see your VM's details next to the lab's flask.
+
+The lab comes with these [wallpapers](wallpapers), all 4K, and starts with the first one. To switch, open Settings in the VM and go to Appearance. The icons, menu style, terminal colors, fastfetch logo and Firefox homepage are in [theme](theme).
 
 | | Dot field | Skeleton key | Pin tumbler |
 | --- | --- | --- | --- |

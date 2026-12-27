@@ -191,7 +191,7 @@ system_part() {
   esac
 
   say "Ubuntu packages"
-  [ "$MODE" = tools ] || helper="$helper gnome-shell-extension-apps-menu desktop-file-utils"
+  [ "$MODE" = tools ] || helper="$helper gnome-shell-extension-apps-menu desktop-file-utils fastfetch"
   want zsh         && helper="$helper zsh zsh-autosuggestions zsh-syntax-highlighting"
   want keepassxc   && helper="$helper keepassxc"
   want freerdp     && helper="$helper freerdp3-x11"
@@ -586,7 +586,7 @@ user_part() {
   export PATH="$BIN:$HOME/.local/go/bin:$HOME/go/bin:$PATH"
   run shell-path shell_path
   run sandbox sandbox_command
-  [ "$MODE" = tools ] || { run look look set; run homepage home_page; }
+  [ "$MODE" = tools ] || { run look look set; run homepage home_page; run fastfetch fastfetch_logo set; }
 
   # Their makers' own downloads, when that's also the latest version. It's much faster than building them here.
   # pspy runs on other machines, so it comes ready for each kind. These don't need the Ubuntu packages, so they start right away.
@@ -1009,6 +1009,17 @@ home_page() {   # the page Firefox opens on. firefox_home points Firefox at it.
   theme_files || { echo "Couldn't download the homepage."; return 1; }
   mkdir -p "$TOOLS"; sed "s|__HOME__|$HOME|g" "$THEME/theme/home.html" > "$TOOLS/home.html"
 }
+fastfetch_logo() {  # fastfetch_logo [set|force|reset]   our flask in fastfetch, unless the user has their own design
+  local conf=${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch art=$HOME/.local/share/hacking-lab/flask.txt f
+  for f in "$conf"/config.json*; do
+    [ ! -e "$f" ] || grep -q '^// From hacking-lab' "$f" || { echo "fastfetch already has its own design, so left alone."; return 0; }
+  done
+  if [ "$1" = reset ]; then rm -f "$conf/config.jsonc" "$art"; return; fi
+  [ "$1" != set ] || [ ! -e "$STATE/fastfetch-done" ] || { echo "Already set once, so left alone."; return 0; }
+  theme_files || { echo "Couldn't download the logo."; return 1; }
+  mkdir -p "$conf" "${art%/*}" && cp "$THEME/theme/fastfetch/flask.txt" "$art" &&
+    sed "s|__HOME__|$HOME|g" "$THEME/theme/fastfetch/config.jsonc" > "$conf/config.jsonc" && touch "$STATE/fastfetch-done"
+}
 look() {  # look [set|force|reset]   "set" only does it once, so an update never undoes the user's own changes
   export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
   command -v gsettings > /dev/null || return 0
@@ -1148,6 +1159,12 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
   out=$(cd "$dir" && "$BIN/sandbox" bash -c 'ls -A ~; tail -n +3 /proc/net/dev | grep -v lo:; echo done' 2>&1); rmdir "$dir"
   if [ "$out" = $'tools\ndone' ]; then echo "OK check: sandbox hides your files" >> "$STATE/status"
   else echo "FAILED check: sandbox doesn't hide your files" >> "$STATE/status"; printf '== sandbox\n%s\n' "$out" >> "$STATE/logs/check.log"; fi
+  # that fastfetch can read our design
+  if [ "$MODE" = fresh ] && [ -e "$HOME/.local/share/hacking-lab/flask.txt" ]; then
+    out=$(timeout 60 fastfetch < /dev/null 2>&1)
+    if grep -q 'OS.*Ubuntu' <<< "$out" && grep -q '█' <<< "$out"; then echo "OK check: fastfetch" >> "$STATE/status"
+    else echo "FAILED check: fastfetch doesn't show the logo" >> "$STATE/status"; printf '== fastfetch\n%s\n' "$out" >> "$STATE/logs/check.log"; fi
+  fi
   # and that a menu entry really gets a terminal to run lab-open
   if [ "$MODE" = fresh ] && command -v xdg-terminal-exec > /dev/null; then
     if xdg-terminal-exec --print-cmd "$BIN/lab-open" nmap 2>&1 | tr '\n' ' ' | grep -q 'lab-open nmap'
@@ -1184,7 +1201,7 @@ write_report() {   # next to this script, so an agent opened in this folder find
       echo "- Remove the menu: delete \`~/.local/share/applications/lab-*\` and \`~/.config/menus/gnome-applications.menu\`."
       echo "- Firefox opens on \`~/tools/home.html\`. To pick another page: Firefox's Settings, then Home."
       echo "- Get Firefox's own first-run screens and settings back: \`sudo rm /etc/firefox/policies/policies.json\`."
-      echo "- Go back to Ubuntu's wallpaper, theme, menu style and scrolling: \`bash setup.sh --ubuntu-look\`."
+      echo "- Go back to Ubuntu's wallpaper, theme, menu style, fastfetch logo and scrolling: \`bash setup.sh --ubuntu-look\`."
     fi
     if want zsh; then
       echo "- Your terminal uses zsh. To go back to bash: \`chsh -s /bin/bash\`, then log out and back in."
@@ -1216,7 +1233,7 @@ SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 # Every step, by what it's for. A number is about how many seconds it takes, when that's a lot, so the bar moves evenly.
 GROUPS = [
     ("Ubuntu", "ubuntu-packages:120 docker:30 burp-browser shell-path pip go:8"),
-    ("Your desktop", "look homepage menu-first-pass menu firefox-home remove-bloat:15 zsh"),
+    ("Your desktop", "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat:15 zsh"),
     ("Protection", "sandbox safe-chain:20 safe-chain-on"),
     ("Recon", "subfinder:35 httpx:4 katana:4 interactsh:15 nuclei:110 nuclei-templates:9 hakoriginfinder surf:20 chromium:20"),
     ("Web and APIs", "burp:50 ffuf dirsearch:9 sqlmap ssrfmap:7 badsecrets:18 recollapse reset-tolkien:15 malicious-pdf phpggc ysoserial:20 "
@@ -1235,7 +1252,7 @@ STEPS, TITLE = {}, {}
 for title, names in GROUPS:
     for n in names.split():
         n, _, w = n.partition(":")
-        if not FRESH and n in "look homepage menu-first-pass menu firefox-home remove-bloat".split(): continue
+        if not FRESH and n in "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat".split(): continue
         if n in ("obsidian", "vscode") and n not in PICKS or n == "zsh" and not FRESH and n not in PICKS: continue
         STEPS[n], TITLE[n] = int(w or 2), title
 
@@ -1510,8 +1527,8 @@ case ${1:-} in
   --big)    big_part ;;
   --user)   check_machine; user_part ;;
   --menu)   build_menu ;;
-  --look)   mkdir -p "$STATE"; look force ;;
-  --ubuntu-look) look reset ;;
+  --look)   mkdir -p "$STATE"; look force; fastfetch_logo force ;;
+  --ubuntu-look) look reset; fastfetch_logo reset ;;
   --status) if can_draw && [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then screen watch; else show_status; fi ;;
   *)        sed -n '2,30p' "$SELF"; exit 1 ;;
 esac

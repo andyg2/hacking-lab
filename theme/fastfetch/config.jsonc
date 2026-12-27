@@ -1,0 +1,25 @@
+// From hacking-lab. Change anything you like. Updates leave this file alone.
+{
+  "logo": {
+    "type": "file",
+    "source": "__HOME__/.local/share/hacking-lab/flask.txt",
+    "color": {
+      "1": "38;2;228;228;234",
+      "2": "38;2;195;154;240",
+      "3": "38;2;183;160;237",
+      "4": "38;2;171;165;234",
+      "5": "38;2;159;171;231",
+      "6": "38;2;134;182;226",
+      "7": "38;2;122;188;223",
+      "8": "38;2;110;194;220",
+      "9": "38;2;98;199;217"
+    }
+  },
+  "display": { "color": { "title": "magenta", "keys": "blue" } },
+  // fastfetch's normal list. Without one, it only shows the logo.
+  "modules": [
+    "title", "separator", "os", "host", "kernel", "uptime", "packages", "shell", "display", "de",
+    "wm", "wmtheme", "theme", "icons", "font", "cursor", "terminal", "terminalfont", "cpu", "gpu",
+    "memory", "swap", "disk", "localip", "battery", "poweradapter", "locale", "break", "colors"
+  ]
+}
