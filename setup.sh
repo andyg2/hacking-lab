@@ -1261,6 +1261,7 @@ def sgr(c, bold=False):
     if TRUE: k = "38;2;%d;%d;%d" % c
     else: k = "38;5;%d" % (16 + 36 * round(c[0] / 51) + 6 * round(c[1] / 51) + round(c[2] / 51))
     return f"\033[0;{'1;' if bold else ''}{k}m"
+def back(c): return sgr(c).replace("[0;38;", "[48;")
 def blend(t, light=1.0):
     t = min(max(t, 0), 1) * (len(STOPS) - 1); i = min(int(t), len(STOPS) - 2); f = t - i
     return tuple(int((a + (b - a) * f) * light) for a, b in zip(STOPS[i], STOPS[i + 1]))
@@ -1314,11 +1315,40 @@ class Screen:
         return {"\033[A": "up", "\033OA": "up", "k": "up", "\033[B": "down", "\033OB": "down", "j": "down", "\t": "down",
                 "\r": "enter", "\n": "enter", " ": "space", "\033": "esc"}.get(k, k.lower())
 
+# The lab's flask, in the same blocks as the letters. The tall one is two lines taller than them.
+FLASK = {3: [" ##### ", "  # #  ", "  # #  ", " #   # ", "#     #", "#######"],
+         5: ["   #######   ", "    #   #    ", "    #   #    ", "    #   #    ", "   #     #   ", "  #       #  ", " #         # ", "#           #", "#           #", "#############"]}
+def flask(t, fill, lines):
+    art = FLASK[lines]; H = len(art); full = H // 2; got = {}
+    for y, row in enumerate(art):
+        a, b = row.index("#"), row.rindex("#")
+        for x, ch in enumerate(row):
+            if ch == "#": got[y, x] = (228, 228, 234)
+            elif a < x < b and fill > 0 and y >= H - 1 - full * fill + (0.6 * math.sin(x * 1.3 + t * 2.6) if 0.04 < fill < 1 else 0) - 0.01:
+                p = (y - H + 1 + full) / max(full - 1, 1); p = min(max(p, 0), 1); got[y, x] = tuple(int(m + (n - m) * p) for m, n in zip((176, 150, 240), (86, 205, 214)))
+    if lines == 5 and fill > 0:      # bubbles, up the neck
+        for i in range(2):
+            y = 5 - int((t * 2.2 + i * 2.5) % 5); x = 6 if y < 4 else 5 + 2 * (int(t * 0.44 + i / 2) % 2)
+            if y > 0: got.setdefault((y, x), (195, 154, 240))
+    rows = []
+    for y in range(0, H, 2):
+        out = ""
+        for x in range(len(art[0])):
+            a, b = got.get((y, x)), got.get((y + 1, x))
+            out += " " if not a and not b else sgr(b) + "▄" if not a else sgr(a) + ("▀" if not b else "█" if a == b else back(b) + "▀")
+            out += "\033[0m"
+        rows.append(out)
+    return rows
+
 def frame(w): return min(w - 4, 120)
-def top(w, t, lit, right=("", ""), h=4):
-    W = frame(w); L = "  "; rows = [""]
-    for i, l in enumerate(LOGO):
-        r = right[i] if i < len(right) else ""; rows.append(L + pad(paint(l), W - width(r)) + r)
+def tall_flask(w, h): return w >= 92 and h >= 28
+def top(w, t, lit, right=("", ""), h=4, fill=None, big=False):
+    W = frame(w); L = "  "; rows = [""]; lines = 5 if big else 3; at = 1 if big else 0
+    art = flask(t, lit if fill is None else fill, lines); gap = " " * (4 if big else 2)
+    if width(art[0] + gap + LOGO[0]) + max(map(width, right)) + 1 > W: art, gap, lines, at = [""] * 3, "", 3, 0     # no room for it
+    for i in range(lines):
+        l = LOGO[i - at] if 0 <= i - at < 3 else ""; r = right[i - at] if 0 <= i - at < len(right) else ""
+        rows.append(L + pad(art[i] + gap + (paint(l) if l else ""), W - width(r)) + r)
     return rows + [L + r for r in wave(W, h, t, lit)]
 
 
@@ -1343,7 +1373,7 @@ def ask():
             else:
                 q, note = "Pick your extras", "↑ ↓ to move   Space to turn on or off   Enter to start   Esc to go back"
                 items = [(("● " if i in on else "○ ") + a, b, "") for i, (a, b, _) in enumerate(EXTRAS)]
-            rows = top(w, t, min(1, t / 0.9), h=min(8, max(2, h - 20))) + ["", "  " + text(q, WHITE, True), ""]
+            big = tall_flask(w, h); rows = top(w, t, min(1, t / 0.9), h=min(8, max(2, h - 20 - 2 * big)), fill=0, big=big) + ["", "  " + text(q, WHITE, True), ""]
             for i, (a, b, c) in enumerate(items):
                 me = i == at; edge = sgr(blend(i / max(len(items) - 1, 1) * 0.8)) + ("▌ " if me else "  ")
                 rows.append("  " + edge + text(a, WHITE if me else SOFT, me))
@@ -1423,8 +1453,9 @@ def watch():
             names = [g for g, _ in GROUPS if any(TITLE[n] == g for n in STEPS)]; half = (len(names) + 1) // 2
             done = sum(n in work.done for n in STEPS); pct = "%d%%" % (shown * 100)
             fail = text(f"{len(work.bad)} failed  ", BAD) if work.bad else ""
-            tall = max(0, min(9, h - 23))
-            rows = top(w, now - t0, shown, (paint(pct, shown, shown, True), text(clock(now - work.start), SOFT), fail + text(f"{done} of {len(STEPS)}", SOFT)), tall)
+            big = tall_flask(w, h); tall = max(0, min(9, h - 23 - 2 * big))
+            rows = top(w, now - t0, shown, (paint(pct, shown, shown, True), text(clock(now - work.start), SOFT), fail + text(f"{done} of {len(STEPS)}", SOFT)) if w >= 92 else
+                       (paint(pct, shown, shown, True), fail.replace("  ", "") or text(clock(now - work.start), SOFT), text(f"{done}/{len(STEPS)}", SOFT)), tall, big=big)
             rows += ["  " + bar(shown, W), ""]
             room = h - len(rows) - half - 3
             two = W >= 70; col = (W - 4) // 2 if two else W
@@ -1456,7 +1487,7 @@ def watch():
 def finish():
     work = Work().look(); w = shutil.get_terminal_size().columns; end = next((l[9:] for l in work.lines if l.startswith("ALL-DONE")), None)
     took = time.mktime(time.strptime(end, "%Y-%m-%d %H:%M:%S")) - work.start if end else 0
-    print("\n".join(top(w, 1.5, 1, ("", "", ""), 3)))
+    print("\n".join(top(w, 1.5, 1, ("", "", ""), 3, big=w >= 92)))
     good = sum(work.done.values()); print("\n  " + paint("Your lab is ready.", 0, 0.7, True) + text(f"  {good} steps in {clock(took)}, and {work.checks} tools checked." if took else "", SOFT))
     for b in work.bad: print("  " + text("✗ ", BAD) + text(b, WHITE))
     if work.bad: print("  " + text("Run setup.sh again to retry. The logs are in ~/.hacking-lab/logs.", SOFT))
