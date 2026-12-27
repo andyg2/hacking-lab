@@ -27,8 +27,9 @@
 #   bash setup.sh --look          Set the wallpaper and theme again.
 #   bash setup.sh --ubuntu-look   Go back to Ubuntu's wallpaper and theme.
 #
-# Run it again at any time to update. Each tool is installed the way its makers say to, and always the newest version,
-# so there are no version numbers to maintain. Tools whose published version is far behind come straight from their repo.
+# To update later, run: hacking-lab upgrade. It works from any folder, so you don't have to keep this one.
+# Each tool is installed the way its makers say to, and always the newest version, so there are no version numbers
+# to maintain. Tools whose published version is far behind come straight from their repo.
 # Logs: ~/.hacking-lab/logs and /var/log/hacking-lab
 # Copyright 2026 Cody Zacharias. SPDX-License-Identifier: Apache-2.0
 
@@ -36,6 +37,8 @@ SELF=$(readlink -f "$0")
 SYS=/var/log/hacking-lab
 APT_DONE=/run/hacking-lab-apt-done
 STATE=$HOME/.hacking-lab
+REPO=$STATE/repo           # our own copy of this repo, for the hacking-lab command
+LAB=$STATE/LAB.md          # what was installed
 BIN=$HOME/.local/bin
 TOOLS=$HOME/tools
 LISTS=$HOME/wordlists
@@ -253,6 +256,15 @@ system_part() {
     if [ -x /usr/bin/zsh ] && [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && usermod -s /usr/bin/zsh "$SUDO_USER"
     then echo "OK zsh"; else echo "FAILED zsh"; fi >> $SYS/status
   fi
+
+  cat > /usr/local/bin/hacking-lab <<'E'
+#!/bin/bash
+# Update or change your hacking lab, from any folder. setup.sh makes this file.
+setup=$HOME/.hacking-lab/repo/setup.sh
+[ -e "$setup" ] || { echo "There's no hacking lab set up for $(id -un)."; exit 1; }
+exec bash "$setup" --lab "$@"
+E
+  chmod 755 /usr/local/bin/hacking-lab
 
   # The big downloads carry on in the background, so the terminal is free again.
   install -m 755 "$SELF" /usr/local/sbin/hacking-lab-setup
@@ -620,6 +632,7 @@ user_part() {
   exec 9> "$STATE/lock"; flock -n 9 || { echo "The setup is already running."; exit 1; }
   rm -rf "$STATE"/tmp/* "$STATE"/running/*; : > "$STATE/status"; echo "START $(date '+%F %T')" >> "$STATE/status"
   export PATH="$BIN:$HOME/.local/go/bin:$HOME/go/bin:$PATH"
+  run own-copy own_copy
   run shell-path shell_path
   run sandbox sandbox_command
   [ "$MODE" = tools ] || { run look look set; run homepage home_page; run fastfetch fastfetch_logo set; }
@@ -855,15 +868,61 @@ E
   return 0
 }
 
-theme_files() {  # sets THEME to a folder with theme/ and wallpapers/: this repo if it's here, else a fresh download
-  THEME=$(dirname "$SELF"); [ ! -d "$THEME/theme/icons" ] || [ ! -e "$THEME/wallpapers/dot-field-dark.jpg" ] || [ ! -e "$THEME/theme/menu/extension.js" ] || return 0
-  THEME=$STATE/repo; mkdir -p "$THEME"
-  [ -z "$(find "$THEME/.done" -mmin -60 2>/dev/null)" ] || [ ! -e "$THEME/theme/menu/extension.js" ] || return 0
-  local t; t=$(mktemp)
+whole() { [ -e "$1/setup.sh" ] && [ -e "$1/AGENTS.md" ] && [ -e "$1/theme/menu/extension.js" ] && [ -e "$1/wallpapers/dot-field-dark.jpg" ]; }
+get_repo() {     # puts the newest version of this repo in $REPO. If anything goes wrong, the one that's there stays.
+  local t; mkdir -p "$STATE"; t=$(mktemp -d "$STATE/new.XXXX")
   # wget, because a new Ubuntu doesn't have curl yet when this runs
-  if wget -q --tries=3 -O "$t" https://github.com/haccer/hacking-lab/archive/refs/heads/main.tar.gz &&
-     tar -xzf "$t" -C "$THEME" --strip-components=1 --wildcards '*/theme' '*/wallpapers'; then touch "$THEME/.done"; fi
-  rm -f "$t"; [ -e "$THEME/.done" ]
+  if wget -q --tries=3 --timeout=30 -O "$t/repo.tar.gz" $GH/haccer/hacking-lab/archive/refs/heads/main.tar.gz && mkdir "$t/repo" &&
+     tar -xzf "$t/repo.tar.gz" -C "$t/repo" --strip-components=1 && whole "$t/repo" && bash -n "$t/repo/setup.sh"
+  then rm -rf "$REPO"; mv "$t/repo" "$REPO"; rm -rf "$t"; else rm -rf "$t"; return 1; fi
+}
+own_copy() {     # keeps a copy of this repo, so the hacking-lab command works without the folder it came in
+  local from=${SELF%/*} f; [ "$from" != "$REPO" ] || return 0
+  if whole "$from"; then
+    rm -rf "$REPO"; mkdir -p "$REPO"
+    for f in setup.sh AGENTS.md README.md LICENSE NOTICE licenses theme wallpapers; do [ ! -e "$from/$f" ] || cp -R "$from/$f" "$REPO/"; done
+  else get_repo; cp "$SELF" "$REPO/setup.sh"; fi      # only the script is here, so the rest gets downloaded
+}
+theme_files() {  # sets THEME to a folder with theme/ and wallpapers/: this repo if it's here, else our copy of it
+  THEME=${SELF%/*}; whole "$THEME" || { THEME=$REPO; whole "$THEME" || get_repo; }
+}
+
+lab() {          # the hacking-lab command
+  local cmd=${1:-help}; [ $# = 0 ] || shift
+  [ "$(id -u)" != 0 ] || { echo "Run it without sudo. It asks for your password when it needs it."; exit 1; }
+  cd ~ || exit 1
+  case $cmd in
+    upgrade|update|add)
+      if [ $cmd = add ]; then
+        [ $# != 0 ] || { echo "Say what to add, like: hacking-lab add ai"; echo "Packs: notes, code, network, terminal, ai. You can also name one app or tool, like obsidian or t3code."; exit 1; }
+        set -- --with "$(IFS=,; echo "$*")"
+      else set --; fi
+      if [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then echo "It's already running."; follow; return; fi
+      echo "Getting the newest setup."
+      get_repo 2>/dev/null || { echo "It didn't download properly, so nothing changed. Check your internet connection and try again."; exit 1; }
+      LAB_NOT_A_VM=1 exec bash "$REPO/setup.sh" "$@" ;;      # they said yes to this computer the first time
+    status)           exec bash "$SELF" --status ;;
+    look|ubuntu-look) exec bash "$SELF" --$cmd ;;
+    info)  cat "$LAB" 2>/dev/null || { echo "The setup hasn't finished yet. See how far it is with: hacking-lab status"; exit 1; } ;;
+    guide) # for the user's AI agent: what to do, what each add-on is, and what was picked
+      echo "Help the user with their AI add-ons. LAB.md and the AI section of README.md are included below."; echo
+      sed -n '/^## Adding AI add-ons/,/^## Changing/{/^## Changing/!p;}' "$REPO/AGENTS.md"
+      echo "# From README.md"; echo; sed -n '/^## AI$/,/^## Wordlists/{/^## Wordlists/!p;}' "$REPO/README.md"
+      echo "# LAB.md"; echo; cat "$LAB" 2>/dev/null || echo "The setup hasn't finished yet." ;;
+    help|-h|--help) lab_help ;;
+    *) echo "There's no '$cmd'."; echo; lab_help; exit 1 ;;
+  esac
+}
+lab_help() {
+  cat <<'E'
+hacking-lab upgrade       Update everything, with the choices you already made
+hacking-lab add ai        Add a pack, an app or a tool
+hacking-lab info          What's installed, and how to use it
+hacking-lab status        What worked and what failed
+hacking-lab look          Set the wallpaper and theme again
+hacking-lab ubuntu-look   Go back to Ubuntu's wallpaper and theme
+hacking-lab guide         Instructions for your AI agent, to connect your AI add-ons
+E
 }
 
 
@@ -1202,6 +1261,10 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
     if [ -n "$(zsh -ic 'command -v subfinder' 2>/dev/null)" ]
     then echo "OK check: zsh" >> "$STATE/status"; else echo "FAILED check: zsh can't find the tools" >> "$STATE/status"; fi
   fi
+  if [ -n "$LAB_WAIT_APT" ] || [ -e /usr/local/bin/hacking-lab ]; then      # only the part with sudo adds it
+    if /usr/local/bin/hacking-lab help 2>&1 | grep -q 'hacking-lab upgrade'
+    then echo "OK check: hacking-lab" >> "$STATE/status"; else echo "FAILED check: hacking-lab doesn't start" >> "$STATE/status"; fi
+  fi
   # that the sandbox really hides the home folder and the internet
   dir=$TOOLS/.sandbox-check; mkdir -p "$dir"
   out=$(cd "$dir" && "$BIN/sandbox" bash -c 'ls -A ~; tail -n +3 /proc/net/dev | grep -v lo:; echo done' 2>&1); rmdir "$dir"
@@ -1246,8 +1309,7 @@ ai_report() {   # what's left to do for the AI tools, since only the user can si
   fi
   want openhack && echo "- OpenHack's page keeps running after you close it. Stop it with \`openhack dashboard stop\`."
   [ -n "$t" ] || return 0
-  if [ -e "${SELF%/*}/AGENTS.md" ]; then echo "- To finish the add-ons below, open \`${SELF%/*}\` in your agent and paste: \`Read AGENTS.md, then finish my AI add-ons.\`"
-  else echo "- To finish the add-ons below, paste this into your agent: \`Read https://raw.githubusercontent.com/haccer/hacking-lab/main/AGENTS.md and $HOME/LAB.md, then finish my AI add-ons.\`"; fi
+  echo "- To finish the add-ons below, paste this into your agent: \`Run \"hacking-lab guide\", then finish my AI add-ons.\`"
   echo; echo "Add-ons picked:"; echo
   for n in $t; do case $n in
     burp-mcp)         echo "- Burp MCP Server: add it from Burp's BApp Store. Nothing is downloaded yet." ;;
@@ -1257,12 +1319,11 @@ ai_report() {   # what's left to do for the AI tools, since only the user can si
     trailofbits)      echo "- Trail of Bits skills: your agent adds these from their own catalog." ;;
   esac; done
 }
-write_report() {   # next to this script, so an agent opened in this folder finds it
-  local lab=${SELF%/*}/LAB.md
-  [ -w "${SELF%/*}" ] || lab=$HOME/LAB.md
+write_report() {   # "hacking-lab info" shows it
+  local old
   { echo "# My hacking lab"; echo; echo "Last set up or updated: $(date '+%F %H:%M')"; echo
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
-    echo "- Update everything: run \`setup.sh\` again, or ask your agent to update your hacking lab."
+    echo "- Update everything: \`hacking-lab upgrade\`. Add something: \`hacking-lab add\` and its name."
     echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\`, \`mobsf\` or \`firepwn\`. Stop BloodHound with \`bloodhound stop\`, and the others with Ctrl+C."
     echo "- Running an exploit you downloaded? Go into its folder and put \`sandbox\` in front of the command. See \`sandbox --help\`."
     [ ! -e "$STATE/safe-chain-on" ] || echo "- Safe Chain checks what you install with pip and npm for malware. Turn it off with \`safe-chain teardown\`, and back on with \`safe-chain setup\`."
@@ -1270,7 +1331,7 @@ write_report() {   # next to this script, so an agent opened in this folder find
       echo "- Remove the menu: delete \`~/.local/share/applications/lab-*\` and \`~/.config/menus/gnome-applications.menu\`."
       echo "- Firefox opens on \`~/tools/home.html\`. To pick another page: Firefox's Settings, then Home."
       echo "- Get Firefox's own first-run screens and settings back: \`sudo rm /etc/firefox/policies/policies.json\`."
-      echo "- Go back to Ubuntu's wallpaper, theme, menu style, fastfetch logo and scrolling: \`bash setup.sh --ubuntu-look\`."
+      echo "- Go back to Ubuntu's wallpaper, theme, menu style, fastfetch logo and scrolling: \`hacking-lab ubuntu-look\`."
     fi
     if want zsh; then
       echo "- Your terminal uses zsh. To go back to bash: \`chsh -s /bin/bash\`, then log out and back in."
@@ -1282,9 +1343,11 @@ write_report() {   # next to this script, so an agent opened in this folder find
     echo; echo "## Versions"; echo
     for f in "$STATE"/versions/*; do echo "- ${f##*/}: $(cut -c1-40 "$f")"; done
     pipx list --short 2>/dev/null | sed 's/^/- /'
-  } > "$lab"
-  # It used to be in the home folder
-  if [ "$lab" != "$HOME/LAB.md" ] && [ "$(head -1 "$HOME/LAB.md" 2>/dev/null)" = "# My hacking lab" ]; then rm "$HOME/LAB.md"; fi
+  } > "$LAB"
+  # It used to be in the folder the script was in
+  for old in "$HOME/LAB.md" "$HOME/hacking-lab/LAB.md" "${SELF%/*}/LAB.md"; do
+    [ "$(head -1 "$old" 2>/dev/null)" != "# My hacking lab" ] || rm "$old"
+  done
 }
 
 screen_code() { cat <<'LAB_SCREEN'
@@ -1302,7 +1365,7 @@ SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 # Every step, by what it's for. A number is about how many seconds it takes, when that's a lot, so the bar moves evenly.
 GROUPS = [
-    ("Ubuntu", "ubuntu-packages:120 docker:30 burp-browser shell-path pip go:8"),
+    ("Ubuntu", "ubuntu-packages:120 docker:30 burp-browser own-copy shell-path pip go:8"),
     ("Your desktop", "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat:15 zsh"),
     ("Protection", "sandbox safe-chain:20 safe-chain-on"),
     ("Recon", "subfinder:35 httpx:4 katana:4 interactsh:15 nuclei:110 nuclei-templates:9 hakoriginfinder surf:20 chromium:20"),
@@ -1556,11 +1619,12 @@ def finish():
     print("\n".join(top(w, 1.5, 1, ("", "", ""), 3)))
     good = sum(work.done.values()); print("\n  " + paint("Your lab is ready.", 0, 0.7, True) + text(f"  {good} steps in {clock(took)}, and {work.checks} tools checked." if took else "", SOFT))
     for b in work.bad: print("  " + text("✗ ", BAD) + text(b, WHITE))
-    if work.bad: print("  " + text("Run setup.sh again to retry. The logs are in ~/.hacking-lab/logs.", SOFT))
+    if work.bad: print("  " + text("Run hacking-lab upgrade to try again. The logs are in ~/.hacking-lab/logs.", SOFT))
     print("\n  " + text("Log out and back in, and your tools are in the Apps menu in the top bar." if FRESH else "Open a new terminal, and the tools are ready to use.", WHITE))
     more = {"burp-mcp", "ghidra-mcp", "fourfold", "cloudflare-audit", "trailofbits"} & set(PICKS)
-    if "t3code" in PICKS: print("  " + text("Open T3 Code to sign in to your AI agent." + (" LAB.md has the message that finishes your AI add-ons." if more else ""), WHITE))
-    elif more: print("  " + text("LAB.md has the message that finishes your AI add-ons.", WHITE))
+    if "t3code" in PICKS: print("  " + text("Open T3 Code to sign in to your AI agent.", WHITE))
+    if more: print("  " + text("To finish your AI add-ons, paste this into your agent:", WHITE) + "\n    " + text('Run "hacking-lab guide", then finish my AI add-ons.', SOFT))
+    print("  " + text("To update everything later: ", WHITE) + text("hacking-lab upgrade", SOFT))
     print()
 
 if __name__ == "__main__":
@@ -1570,7 +1634,7 @@ if __name__ == "__main__":
             if not a: sys.exit(3)
             print(a[0]); print(a[1])
         elif watch(): finish()
-        else: print("\n  " + paint("It keeps installing.", 0, 0.7, True) + text("  To see this screen again: bash setup.sh --status\n", SOFT))
+        else: print("\n  " + paint("It keeps installing.", 0, 0.7, True) + text("  To see this screen again: hacking-lab status\n", SOFT))
     except KeyboardInterrupt: sys.exit(3 if sys.argv[1] == "ask" else 0)
 LAB_SCREEN
 }
@@ -1628,8 +1692,9 @@ case ${1:-} in
   --big)    big_part ;;
   --user)   check_machine; user_part ;;
   --menu)   build_menu ;;
+  --lab)    shift; lab "$@" ;;
   --look)   mkdir -p "$STATE"; look force; fastfetch_logo force ;;
   --ubuntu-look) look reset; fastfetch_logo reset ;;
   --status) if can_draw && [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then screen watch; else show_status; fi ;;
-  *)        sed -n '2,32p' "$SELF"; exit 1 ;;
+  *)        sed -n '2,33p' "$SELF"; exit 1 ;;
 esac

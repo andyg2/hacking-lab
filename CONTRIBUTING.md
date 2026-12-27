@@ -7,7 +7,7 @@ Thanks for helping. You can report something that broke, suggest a tool, or send
 [Open a bug report](https://github.com/haccer/hacking-lab/issues/new?template=bug.yml). First, run the setup again. It skips what's already up to date and retries what failed, which is often enough:
 
 ```bash
-git pull && bash setup.sh
+hacking-lab upgrade
 ```
 
 If a tool installs fine but has a bug of its own, report it to the people who make that tool.

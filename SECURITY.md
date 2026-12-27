@@ -14,10 +14,10 @@ Bugs in one of the tools go to the people who make that tool.
 
 ## What gets fixed
 
-Only the newest version of this repo. To get it, run this in the `hacking-lab` folder:
+Only the newest version of this repo. To get it, run this in your VM:
 
 ```bash
-git pull && bash setup.sh
+hacking-lab upgrade
 ```
 
 ## Good to know

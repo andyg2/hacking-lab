@@ -88,15 +88,16 @@ Don't scan, attack or send requests to anything to test a tool.
 
 ## 4. Finish
 
-- Check that `LAB.md` in the VM is right. The script writes it in its own folder, so that's `~/LAB.md` if you copied the script over.
+- Check that `~/.hacking-lab/LAB.md` in the VM is right. The user sees it with `hacking-lab info`.
+- The script keeps its own copy in `~/.hacking-lab/repo`, so delete the `~/setup.sh` you copied over. From now on, the user updates with `hacking-lab upgrade`.
 - For a fresh lab, tell the user to log out of the VM's desktop and back in. That's when the Apps menu appears in the top bar and zsh becomes the default shell. The script also says so in a message on the VM's desktop. Never log them out yourself. For tools only, tell them to open a new terminal.
 - Give a short summary: what works, what failed and why, and what's left for them. Suggest a snapshot named "lab ready".
 - If you worked over SSH, say that it's still on in the VM, that you need it for updates, and how to turn it off.
-- If you changed `setup.sh`, say what you fixed. Offer to help them send it to the project as a pull request.
+- If you changed `setup.sh`, say what you fixed. Offer to help them send it to the project as a pull request, because the next upgrade gets the version on GitHub.
 
 **Left for the user:**
 
-- **AI, if they picked it:** opening T3 Code and signing in to their agent. `LAB.md` has a section called AI with their picks and the message to paste. Tell them T3 Code starts on Full access, where the agent runs commands without asking, and that Supervised is under Settings > Threads > Permissions. Never change that setting for them.
+- **AI, if they picked it:** opening T3 Code and signing in to their agent. `hacking-lab info` has a section called AI with their picks and the message to paste. Tell them T3 Code starts on Full access, where the agent runs commands without asking, and that Supervised is under Settings > Threads > Permissions. Never change that setting for them.
 - **Burp Suite extensions:** Autorize, HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp. Titus has one as well, already downloaded: Extensions > Add, then `~/tools/titus/titus-burp.jar`.
 - **Browser extension:** DOMLogger++.
 - **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
@@ -125,13 +126,15 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 
 ## Updating the lab
 
-If `~/LAB.md` or `~/hacking-lab/LAB.md` exists in the VM, the lab is already set up. Get the newest version of this repo, copy `setup.sh` over, and give the user this one command: `ssh -t hacking-lab 'bash ~/setup.sh'`. Then do steps 3 and 4. To add a pack later, put `--with` and its name at the end.
+If the VM has a `hacking-lab` command, the lab is already set up. Give the user this one command: `ssh -t hacking-lab 'hacking-lab upgrade'`. It gets the newest setup itself, and remembers their choices. Then do steps 3 and 4. To add something later, use `hacking-lab add` and its name.
+
+An older lab doesn't have the command yet, only `~/LAB.md` or `~/hacking-lab/LAB.md`. Get the newest version of this repo, copy `setup.sh` over, and give the user `ssh -t hacking-lab 'bash ~/setup.sh'`. That adds it.
 
 ## Adding AI add-ons
 
 Only do this when the user asks for it themselves, or asks you to finish the ones they picked during the setup.
 
-**Finishing the ones they picked:** the AI section of `LAB.md` lists them, and says what's already downloaded. The user already chose, so skip step 3 and only do those. Leave out any that already work, and say which ones don't work with you. If `LAB.md` lists none, help them pick with the steps below.
+**Finishing the ones they picked:** the AI section of `LAB.md` lists them, and says what's already downloaded. In the VM, `hacking-lab guide` shows these steps, the add-ons and `LAB.md` in one go. The user already chose, so skip step 3 and only do those. Leave out any that already work, and say which ones don't work with you. If `LAB.md` lists none, help them pick with the steps below.
 
 1. **Read `LAB.md` and the AI section of `README.md`.** If there's no `LAB.md`, the lab isn't set up yet, so do that first. If you're running outside the VM, tell the user that Burp and Ghidra run inside it, so the agent that uses them should too. Help them install one there, then carry on in that one.
 2. **Explain every add-on that works with you,** in a sentence or two each, for someone who has never used it: what it does, what it can see or change, and whether it needs a paid account or sends their code to someone else. Then name the ones that don't work with you.

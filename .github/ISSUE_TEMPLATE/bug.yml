@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Run `git pull && bash setup.sh` again first. It retries what failed, and that's often enough.
+      value: Run `hacking-lab upgrade` first. It retries what failed, and that's often enough.
   - type: textarea
     id: what
     attributes:

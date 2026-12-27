@@ -131,15 +131,18 @@ It asks you three multiple choice questions. Then it gives you one command to pa
 
 ### Update it or change it
 
-When it's done, `LAB.md` in the `hacking-lab` folder lists what was installed. To change anything, go to that folder in the VM. If you used an agent, open the same folder on your own computer instead and say "Update my hacking lab."
+The setup adds a `hacking-lab` command to your VM. It works from any folder, so you can delete the one you downloaded.
 
 | Command | What it does |
 | --- | --- |
-| `git pull && bash setup.sh` | Updates everything. It remembers your setup and packs. |
-| `bash setup.sh --with code` | Adds a pack. |
-| `bash setup.sh --status` | Shows the progress, then what worked and what failed. |
-| `bash setup.sh --look` | Sets the wallpaper and theme again. |
-| `bash setup.sh --ubuntu-look` | Goes back to Ubuntu's wallpaper, theme, fastfetch logo and scrolling. |
+| `hacking-lab upgrade` | Gets the newest setup and updates everything. It remembers your choices. |
+| `hacking-lab add code` | Adds a pack, or one app or tool. |
+| `hacking-lab info` | Lists what's installed and how to use it. |
+| `hacking-lab status` | Shows the progress, then what worked and what failed. |
+| `hacking-lab look` | Sets the wallpaper and theme again. |
+| `hacking-lab ubuntu-look` | Goes back to Ubuntu's wallpaper, theme, fastfetch logo and scrolling. |
+
+Is your lab from before this command? Run `git pull && bash setup.sh` in the `hacking-lab` folder once, and you'll have it.
 
 ### Built-in protection
 
@@ -339,16 +342,16 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 ## AI
 
-The setup asks if you want AI in your lab. You can take everything here, only T3 Code, a few you pick, or nothing. Already set up without it? Run `bash setup.sh --with ai`, or name the ones you want, like `--with t3code,openhack`.
+The setup asks if you want AI in your lab. You can take everything here, only T3 Code, a few you pick, or nothing. Already set up without it? Run `hacking-lab add ai`, or name the ones you want, like `hacking-lab add t3code openhack`.
 
 **[T3 Code](https://t3.codes) is one app for your AI agents.** It's free and [open source](https://github.com/pingdotgg/t3code), and it runs Claude Code, Codex and others with the account you already have. To get started:
 
 1. Open T3 Code from the Apps menu. Its welcome page installs your agent and signs you in.
 2. Go to Settings > Threads > Permissions and pick **Supervised**. It starts on Full access, where your agent runs commands without asking you first.
-3. Picked an add-on that plugs into your agent? Open the `hacking-lab` folder in T3 Code and paste this:
+3. Picked an add-on that plugs into your agent? Open any folder in T3 Code and paste this:
 
    ```text
-   Read AGENTS.md, then finish my AI add-ons.
+   Run "hacking-lab guide", then finish my AI add-ons.
    ```
 
 Your agent connects the ones you picked and walks you through any clicks in Burp or Ghidra. T3 Code sends its makers some usage data, like which models you use, but not your code or prompts. You can turn that off in Settings > General. Prefer another app, or your terminal? The add-ons work there too, and each link has the instructions.
