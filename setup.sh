@@ -13,10 +13,12 @@
 #   code       VS Code
 #   network    FreeRDP, smbclient, ProxyChains, socat
 #   terminal   fzf, ripgrep, rlwrap, ExifTool, and zsh (a fresh lab always gets zsh)
+#   ai         T3 Code, an app for AI agents, and every AI tool in the README's AI section. Never part of "all".
 #
 #   bash setup.sh --with notes,network
 #   bash setup.sh --tools --with all
 #   bash setup.sh --with obsidian,socat
+#   bash setup.sh --with all,ai
 #
 # It asks for your password once, and remembers your choices for updates. Also:
 #
@@ -52,8 +54,10 @@ pick() {  # pick NAME,NAME...   adds packs or single tools to what's already pic
       code)     x="vscode" ;;
       network)  x="freerdp smbclient proxychains socat" ;;
       terminal) x="fzf ripgrep rlwrap exiftool zsh" ;;
+      ai)       x="t3code openhack promptfoo burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits" ;;
+      t3code|openhack|promptfoo|burp-mcp|ghidra-mcp|fourfold|cloudflare-audit|trailofbits) x=${n,,} ;;
       obsidian|keepassxc|vscode|freerdp|smbclient|proxychains|socat|fzf|ripgrep|rlwrap|exiftool|zsh) x=${n,,} ;;
-      *) echo "There's no pack called '$n'. The packs are notes, code, network, terminal and all."; exit 1 ;;
+      *) echo "There's no pack called '$n'. The packs are notes, code, network, terminal, all and ai."; exit 1 ;;
     esac
     for x in $x; do case " $PICKS " in *" $x "*) ;; *) PICKS="${PICKS:+$PICKS }$x" ;; esac; done
   done
@@ -307,7 +311,15 @@ big_part() {
     echo "code code/add-microsoft-repo boolean true" | debconf-set-selections
     chmod 755 "$t"; apt-get -y -q -o DPkg::Lock::Timeout=600 install "$t/code.deb"; rm -rf "$t"
   }
+  t3code() {     # its own package. It also adds the rule Ubuntu needs to let the app sandbox itself.
+    local t tag url sha
+    read -r tag url sha <<< "$(latest pingdotgg/t3code "^T3-Code-[0-9.]+-$GOARCH\.deb$")"; [ -n "$url" ]
+    [ "$(dpkg-query -W -f '${Version}' t3code 2>/dev/null)" != "${tag#v}" ] || return 0
+    t=$(mktemp -d); wget -nv --tries=3 -O "$t/t3code.deb" "$url"; [ "$sha" = - ] || echo "$sha  $t/t3code.deb" | sha256sum -c --quiet
+    chmod 755 "$t"; apt-get -y -q -o DPkg::Lock::Timeout=600 install "$t/t3code.deb"; rm -rf "$t"
+  }
   step juice-shop juice
+  want t3code   && step t3code t3code
   want obsidian && step obsidian obsidian
   want vscode   && step vscode vscode
   step chromium snap install chromium      # pphack drives it
@@ -492,6 +504,30 @@ firepwn() {   # a web page that has to be built first. Node is only here for tha
   launcher firepwn "echo 'Open http://localhost:3001. Press Ctrl+C to stop it.'; exec python3 -I -m http.server 3001 --bind 127.0.0.1 -d '$d' > /dev/null 2>&1"
   echo "$v" > "$STATE/versions/firepwn"
 }
+node_() {   # Ubuntu's Node is too old for promptfoo, so this gets the official one, in a folder of its own
+  local d=$HOME/.local/node sha file t; t=$(mktemp -d "$STATE/tmp/node.XXXX")
+  read -r sha file < <(wget -qO- https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt | grep "linux-$XARCH\.tar\.xz$"); [ -n "$file" ]
+  if [ "$(cat "$STATE/versions/node" 2>/dev/null)" != "$file" ]; then
+    wget -nv --tries=3 -O "$t/$file" "https://nodejs.org/dist/latest-v24.x/$file"; (cd "$t"; echo "$sha  $file" | sha256sum -c --quiet)
+    mkdir "$t/node"; tar -xf "$t/$file" -C "$t/node" --strip-components=1; rm -rf "$d"; mv "$t/node" "$d"; echo "$file" > "$STATE/versions/node"
+  fi
+  rm -rf "$t"
+  # The commands are only added if there's no other Node here
+  local b other; for b in node npm npx; do other=$(command -v $b || true); case $other in ""|"$BIN/$b") ln -sf "$d/bin/$b" "$BIN/$b" ;; esac; done
+}
+promptfoo() {   # with npm, like its makers say to. It brings a lot of packages, so they stay in its own folder.
+  local d=$TOOLS/promptfoo; export PATH="$HOME/.local/node/bin:$PATH"; mkdir -p "$d"
+  npm install -g --prefix "$d" --before="$PIP_UPLOADED_PRIOR_TO" --no-audit --no-fund promptfoo
+  launcher promptfoo "PATH='$HOME/.local/node/bin':\$PATH exec '$d/bin/promptfoo' \"\$@\""
+}
+wheel() { pipx install --force "$1"; }             # a Python package from its makers' own download
+ghidra_mcp() {   # two halves: an extension the user adds inside Ghidra, and the command their agent talks to
+  release ghidra-mcp bethington/ghidra-mcp "^GhidraMCP-[0-9.]+\.zip$" raw "$TOOLS/ghidra-mcp/GhidraMCP.zip"
+  release ghidra-mcp-bridge bethington/ghidra-mcp "^ghidra_mcp_bridge-.*\.whl$" wheel
+}
+fourfold() {   # audits are written inside this folder, so an update never throws the user's own work away
+  if [ -d "$TOOLS/fourfold/.git" ]; then git -C "$TOOLS/fourfold" pull -q --ff-only; else git clone -q $GH/defuse/fourfold "$TOOLS/fourfold"; fi
+}
 h2spacex()  { mkdir -p "$TOOLS/h2spacex"; venv "$TOOLS/h2spacex/.venv"; "$TOOLS/h2spacex/.venv/bin/pip" install -q -U h2spacex; }
 krbrelayx() {   # it listens on the ports Windows logs in to, and those need sudo
   local d=$TOOLS/krbrelayx t; venv_tool krbrelayx dirkjanm/krbrelayx krbrelayx.py impacket ldap3 ldap3-ad-auth dnspython
@@ -614,6 +650,11 @@ user_part() {
       bg $f release $f DominicBreuker/pspy "^$f$" raw "$TOOLS/pspy/$f"; done
     bg go        go_
     bg burp      burp
+    # The AI tools, only the ones that were picked
+    want openhack && bg openhack release openhack openhackai/OpenHack "^openhack-[0-9.]+-linux-$XARCH\.tar\.gz$" bins openhack
+    want fourfold && bg fourfold fourfold
+    want cloudflare-audit && bg cloudflare-audit clone $GH/cloudflare/security-audit-skill "$TOOLS/security-audit-skill"
+    if want promptfoo || want cloudflare-audit; then ( run node node_; if want promptfoo; then run promptfoo promptfoo; fi ) & fi
     wait ) &
   local downloads=$!
 
@@ -653,6 +694,7 @@ E
     bg blutter       blutter
     bg semgrep-rules semgrep_rules
     bg frida-scripts clone $GH/httptoolkit/frida-interception-and-unpinning "$TOOLS/frida-interception-and-unpinning"
+    want ghidra-mcp && bg ghidra-mcp ghidra_mcp
     bg evil-winrm    gem_tool evil-winrm
     wait; run wpscan gem_tool wpscan
     wait ) &
@@ -804,6 +846,8 @@ E
   want smbclient   && echo "Internal Networks|smbclient|help smbclient --help|Browses Windows file shares."
   want proxychains && echo "Internal Networks|ProxyChains|help proxychains4 -h|Sends any tool through a proxy or a machine you've compromised."
   want socat       && echo "Internal Networks|socat|help socat -h|Connects and forwards almost anything."
+  want openhack    && echo "AI|OpenHack|run openhack|Scans code or a running web app with your AI provider."
+  want promptfoo   && echo "AI|promptfoo|help promptfoo --help|Tests chatbots and AI agents for prompt injection and data leaks."
   want fzf         && echo "Utilities|fzf|help fzf --help|Searches your history and files as you type."
   want ripgrep     && echo "Utilities|ripgrep|help rg --help|Searches huge folders fast."
   want rlwrap      && echo "Utilities|rlwrap|help rlwrap --help|Adds arrow keys and history to a basic shell."
@@ -863,7 +907,7 @@ for f in glob.glob(apps + "/lab-*.desktop") + glob.glob(dirs + "/lab-*.directory
 
 # One icon per category, from theme/icons
 order = ["Recon", "Web", "Code and APIs", "Exploitation", "Passwords and Wordlists", "Internal Networks", "Cloud",
-         "Reversing and Mobile", "Smart Contracts", "Utilities", "Everyday Apps", "Ubuntu Apps"]
+         "Reversing and Mobile", "Smart Contracts", "AI", "Utilities", "Everyday Apps", "Ubuntu Apps"]
 slugify = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 icon_of = {}
 for cat in order:
@@ -927,6 +971,9 @@ open(data + "/menu.tsv", "w").write("\n".join(table) + "\n")
 # The menu in the top bar: the lab's categories in order, then the apps it adds, then everything else under "Ubuntu Apps"
 everyday = ["obsidian.desktop", "org.keepassxc.KeePassXC.desktop", "com.microsoft.VSCode.desktop", "code.desktop",
             "code_code.desktop", "chromium_chromium.desktop"]
+ai_apps = ["t3code.desktop"]      # it has its own window and icon, so its own entry goes in the AI category
+if os.path.exists("/usr/share/applications/t3code.desktop"):
+    folders.setdefault("AI", [])
 twice = ["chromium_daemon.desktop", "xfreerdp.desktop"]      # already in the menu under another entry
 if any(os.path.exists(f"{d}/{f}") for f in everyday for d in
        ("/usr/share/applications", "/usr/local/share/applications", "/var/lib/snapd/desktop/applications", apps)):
@@ -939,9 +986,9 @@ xml = ['<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"',
 for cat in cats:
     with open(f"{dirs}/lab-{slugify(cat)}.directory", "w") as f:
         f.write(f"[Desktop Entry]\nType=Directory\nName={cat}\nIcon={icon_of[cat]}\n")
-    rule = (f"<Include><All/></Include><Exclude><Category>X-HackingLab</Category>{names(everyday + twice)}</Exclude>" if cat == "Ubuntu Apps"
+    rule = (f"<Include><All/></Include><Exclude><Category>X-HackingLab</Category>{names(everyday + ai_apps + twice)}</Exclude>" if cat == "Ubuntu Apps"
             else f"<Include>{names(everyday)}</Include>" if cat == "Everyday Apps"
-            else f"<Include><Category>X-HackingLab-{slugify(cat)}</Category></Include>")
+            else f"<Include><Category>X-HackingLab-{slugify(cat)}</Category>{names(ai_apps) if cat == 'AI' else ''}</Include>")
     xml.append(f"  <Menu><Name>{cat}</Name><Directory>lab-{slugify(cat)}.directory</Directory>{rule}</Menu>")
 xml += ["  <Layout>"] + [f"    <Menuname>{c}</Menuname>" for c in cats] + ["  </Layout>", "</Menu>", ""]
 target = menus + "/gnome-applications.menu"
@@ -1139,6 +1186,7 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
       "run msfconsole") action="msfconsole --version" ;;
       "run pwndbg") action="pwndbg --version" ;;
       "run sliver-server") action="sliver-server --help" ;;
+      "run openhack") action="openhack --version" ;;
       *) continue ;;
     esac
     while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
@@ -1188,6 +1236,27 @@ login_note() {   # Ubuntu only loads a new top bar menu at login, so say it on t
   timeout 10 notify-send -u critical -a "Hacking Lab" "Your hacking lab is ready" \
     "Log out and back in to get the Apps menu in the top bar."
 }
+ai_report() {   # what's left to do for the AI tools, since only the user can sign in to their agent
+  local n t=; for n in burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits; do ! want $n || t="$t $n"; done
+  want t3code || want openhack || [ -n "$t" ] || return 0
+  echo; echo "## AI"; echo
+  if want t3code; then
+    echo "- T3 Code is in the Apps menu, or type \`t3code\`. Its welcome page installs Claude Code, Codex or another agent, and signs you in."
+    echo "- It starts on Full access, where the agent runs commands without asking. Pick Supervised under Settings > Threads > Permissions to approve each one."
+  fi
+  want openhack && echo "- OpenHack's page keeps running after you close it. Stop it with \`openhack dashboard stop\`."
+  [ -n "$t" ] || return 0
+  if [ -e "${SELF%/*}/AGENTS.md" ]; then echo "- To finish the add-ons below, open \`${SELF%/*}\` in your agent and paste: \`Read AGENTS.md, then finish my AI add-ons.\`"
+  else echo "- To finish the add-ons below, paste this into your agent: \`Read https://raw.githubusercontent.com/haccer/hacking-lab/main/AGENTS.md and $HOME/LAB.md, then finish my AI add-ons.\`"; fi
+  echo; echo "Add-ons picked:"; echo
+  for n in $t; do case $n in
+    burp-mcp)         echo "- Burp MCP Server: add it from Burp's BApp Store. Nothing is downloaded yet." ;;
+    ghidra-mcp)       echo "- Ghidra MCP: the extension is \`~/tools/ghidra-mcp/GhidraMCP.zip\`, and the agent's command is \`~/.local/bin/bridge-mcp-ghidra\`." ;;
+    fourfold)         echo "- fourfold: open \`~/tools/fourfold\` in Claude Code. It only works there." ;;
+    cloudflare-audit) echo "- Cloudflare security-audit-skill: downloaded to \`~/tools/security-audit-skill\`." ;;
+    trailofbits)      echo "- Trail of Bits skills: your agent adds these from their own catalog." ;;
+  esac; done
+}
 write_report() {   # next to this script, so an agent opened in this folder finds it
   local lab=${SELF%/*}/LAB.md
   [ -w "${SELF%/*}" ] || lab=$HOME/LAB.md
@@ -1206,6 +1275,7 @@ write_report() {   # next to this script, so an agent opened in this folder find
     if want zsh; then
       echo "- Your terminal uses zsh. To go back to bash: \`chsh -s /bin/bash\`, then log out and back in."
     fi
+    ai_report
     echo; echo "## Didn't install"; echo
     grep -h '^FAILED ' "$STATE/status" $SYS/status 2>/dev/null | sed 's/^FAILED /- /' | grep . || echo "Nothing. Everything worked."
     echo; echo "Logs: \`~/.hacking-lab/logs\` and \`/var/log/hacking-lab\`"
@@ -1246,14 +1316,16 @@ GROUPS = [
      "peass-winPEASx64.exe peass-winPEASx86.exe peass-winPEAS.bat"),
     ("Apps and phones", "ghidra:55 ghidra-native:33 jadx:9 pwndbg:7 frida-tools:5 frida-scripts objection:5 hermes-dec blutter mobsf:60"),
     ("Crypto", "foundry:10 slither-analyzer:11 heimdall:110 defihacklabs:3"),
+    ("AI", "t3code:40 openhack:5 node:6 promptfoo:45 ghidra-mcp:8 fourfold cloudflare-audit"),
     ("Notes and lists", "obsidian:10 vscode:15 cyberchef seclists:50 payloadsallthethings assetnote:17"),
 ]
+PICKED = {"node": "promptfoo cloudflare-audit"} | {n: n for n in "obsidian vscode t3code openhack promptfoo ghidra-mcp fourfold cloudflare-audit".split()}    # only if asked for
 STEPS, TITLE = {}, {}
 for title, names in GROUPS:
     for n in names.split():
         n, _, w = n.partition(":")
         if not FRESH and n in "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat".split(): continue
-        if n in ("obsidian", "vscode") and n not in PICKS or n == "zsh" and not FRESH and n not in PICKS: continue
+        if n in PICKED and not set(PICKED[n].split()) & set(PICKS) or n == "zsh" and not FRESH and n not in PICKS: continue
         STEPS[n], TITLE[n] = int(w or 2), title
 
 
@@ -1318,50 +1390,75 @@ def frame(w): return min(w - 4, 120)
 def top(w, t, lit, right=("", ""), h=4):
     W = frame(w); L = "  "; rows = [""]
     for i, l in enumerate(LOGO):
-        r = right[i] if i < len(right) else ""; rows.append(L + pad(paint(l), W - width(r)) + r)
+        r = right[i] if i < len(right) and width(l) + width(right[i]) < W else ""; rows.append(L + pad(paint(l), W - width(r)) + r)
     return rows + [L + r for r in wave(W, h, t, lit)]
 
 
 # --- the questions -----------------------------------------------------------------------------------------------
-EXTRAS = [("Notes", "Obsidian and KeePassXC", "obsidian keepassxc"), ("Code", "VS Code", "vscode"),
-          ("Network", "FreeRDP, smbclient, ProxyChains and socat", "freerdp smbclient proxychains socat"),
-          ("Terminal", "fzf, ripgrep, rlwrap, ExifTool and zsh", "fzf ripgrep rlwrap exiftool zsh")]
+APPS = [("obsidian", "Obsidian", "Notes for targets, boxes and reports"), ("keepassxc", "KeePassXC", "Keeps your passwords in one locked file"),
+        ("vscode", "VS Code", "Reads and writes code"), ("freerdp", "FreeRDP", "Remote desktop into Windows machines"),
+        ("smbclient", "smbclient", "Browses Windows file shares"), ("proxychains", "ProxyChains", "Sends any tool through a proxy"),
+        ("socat", "socat", "Connects and forwards almost anything"), ("fzf", "fzf", "Searches your history and files as you type"),
+        ("ripgrep", "ripgrep", "Searches huge folders fast"), ("rlwrap", "rlwrap", "Adds arrow keys and history to a basic shell"),
+        ("exiftool", "ExifTool", "Reads hidden details in photos and documents"), ("zsh", "zsh", "A nicer terminal, with suggestions as you type")]
+AI = [("t3code", "T3 Code", "An app for AI agents, like Claude Code and Codex"), ("openhack", "OpenHack", "Scans code or a web app, and checks each bug it finds"),
+      ("burp-mcp", "Burp MCP", "Lets your agent work with your Burp traffic"), ("ghidra-mcp", "Ghidra MCP", "Lets your agent read programs in Ghidra"),
+      ("trailofbits", "Trail of Bits", "Security review skills for Claude Code and Codex"), ("cloudflare-audit", "Cloudflare", "A skill that turns your agent into a code auditor"),
+      ("fourfold", "fourfold", "Checks code against one rule you set, with Claude Code"), ("promptfoo", "promptfoo", "Tests chatbots and agents for prompt injection")]
 
 def ask():
-    mode, more, on, page, at, t0 = None, None, set(range(4)), 0, 0, time.time()
+    page, at, t0, mode, picked, came = "mode", 0, time.time(), "fresh", {"apps": set(), "ai": set()}, "apps"
     with Screen() as s:
         while True:
-            w, h = s.size(); t = time.time() - t0; W = frame(w)
-            if page == 0:
+            w, h = s.size(); t = time.time() - t0; W = frame(w); apps = [a for a in APPS if mode == "tools" or a[0] != "zsh"]
+            list_ = {"apps list": apps, "ai list": AI}.get(page); kind = page.split()[0]
+            if page == "mode":
                 q, note = "How should I set it up?", "↑ ↓ to move   Enter to pick   q to quit"
                 items = [("Fresh lab", "Every tool, plus a sorted Apps menu, a dark theme and a wallpaper.", "Best for a new VM."),
                          ("Only the tools", "Every tool. Your menus, theme and apps stay as they are.", "Best for an Ubuntu you already use.")]
-            elif page == 1:
+            elif page == "apps":
                 q, note = "Want the extra apps too?", "↑ ↓ to move   Enter to pick   Esc to go back"
                 items = [("All of them", "Obsidian, KeePassXC, VS Code, and extras for networks and the terminal.", ""),
-                         ("None", "Only the lab's own tools.", ""), ("Let me choose", "Pick them by group.", "")]
+                         ("None", "Only the lab's own tools.", ""), ("Let me choose", "Pick them one by one.", "")]
+            elif page == "ai":
+                q, note = "Want AI in your lab?", "↑ ↓ to move   Enter to pick   Esc to go back"
+                items = [("Not now", "You can add it later.", ""), ("T3 Code and the AI tools", "An app for AI agents, plus every AI tool we recommend.", ""),
+                         ("Only T3 Code", "One app for Claude Code, Codex and more. Bring your own account.", ""), ("Let me choose", "Pick them one by one.", "")]
             else:
-                q, note = "Pick your extras", "↑ ↓ to move   Space to turn on or off   Enter to start   Esc to go back"
-                items = [(("● " if i in on else "○ ") + a, b, "") for i, (a, b, _) in enumerate(EXTRAS)]
-            rows = top(w, t, min(1, t / 0.9), h=min(8, max(2, h - 20))) + ["", "  " + text(q, WHITE, True), ""]
-            for i, (a, b, c) in enumerate(items):
-                me = i == at; edge = sgr(blend(i / max(len(items) - 1, 1) * 0.8)) + ("▌ " if me else "  ")
-                rows.append("  " + edge + text(a, WHITE if me else SOFT, me))
-                rows.append("  " + edge + text(b[:W - 4], SOFT if me else FAINT))
-                if c and h >= 22: rows.append("  " + edge + text(c, SOFT if me else FAINT))
-                if h >= 24 or len(items) < 4: rows.append("")
-            rows += ["  " + text(note, FAINT)]
-            s.draw(rows); k = s.key(0.07)
-            if k == "up": at = (at - 1) % len(items)
-            elif k == "down": at = (at + 1) % len(items)
+                q, note = {"apps list": "Pick your apps", "ai list": "Pick your AI tools"}[page], "Space to pick   a for all   Enter when you're done   Esc to go back"
+            if list_:
+                on = picked[kind]; room = h - 10; tall = min(8, max(2, room - len(list_) + 2)); show = max(3, h - tall - 9)
+                rows = top(w, t, min(1, t / 0.9), h=tall) + ["", "  " + pad(text(q, WHITE, True), W - 9) + text("%9s" % (f"{len(on)} picked" if on else ""), SOFT), ""]
+                first = min(max(0, at - show + 1), max(0, len(list_) - show))
+                for i, (key, name, about) in list(enumerate(list_))[first:first + show]:
+                    me = i == at; c = blend(i / max(len(list_) - 1, 1) * 0.8)
+                    rows.append("  " + sgr(c) + ("▌ " if me else "  ") + (sgr(c) + "● " if key in on else text("○ ", FAINT)) + pad(text(name, WHITE if me or key in on else SOFT, me), 15) + text(about[:W - 20], SOFT if me else FAINT))
+                rows += ["", "  " + text(note[:W], FAINT)]
+            else:
+                rows = top(w, t, min(1, t / 0.9), h=min(8, max(2, h - 20))) + ["", "  " + text(q, WHITE, True), ""]
+                for i, (a, b, c) in enumerate(items):
+                    me = i == at; edge = sgr(blend(i / max(len(items) - 1, 1) * 0.8)) + ("▌ " if me else "  ")
+                    rows.append("  " + edge + text(a, WHITE if me else SOFT, me))
+                    rows.append("  " + edge + text(b[:W - 4], SOFT if me else FAINT))
+                    if c and h >= 22: rows.append("  " + edge + text(c, SOFT if me else FAINT))
+                    if h >= 24 or len(items) < 4: rows.append("")
+                rows += ["  " + text(note, FAINT)]
+            s.draw(rows); k = s.key(0.07); n = len(list_ or items)
+            if k == "up": at = (at - 1) % n
+            elif k == "down": at = (at + 1) % n
             elif k == "q": return None
-            elif k == "esc" and page: page, at = page - 1, 0
-            elif k == "space" and page == 2: on ^= {at}
+            elif k == "esc" and page != "mode": page, at = {"apps": "mode", "apps list": "apps", "ai": came, "ai list": "ai"}[page], 0
+            elif k == "space" and list_: on ^= {list_[at][0]}
+            elif k == "a" and list_: picked[kind] = set() if len(on) == len(list_) else {a[0] for a in list_}
             elif k == "enter":
-                if page == 0: mode, page, at = ("fresh", "tools")[at], 1, 0
-                elif page == 1 and at < 2: return mode, " ".join(e[2] for e in EXTRAS) if at == 0 else ""
-                elif page == 1: page, at = 2, 0
-                else: return mode, " ".join(EXTRAS[i][2] for i in sorted(on))
+                if page == "mode": mode, page, at = ("fresh", "tools")[at], "apps", 0
+                elif page == "apps" and at < 2: picked["apps"], page, came, at = {a[0] for a in APPS} if at == 0 else set(), "ai", "apps", 0
+                elif page == "apps": page, at = "apps list", 0
+                elif page == "apps list": page, came, at = "ai", "apps list", 0
+                elif page == "ai" and at == 3: page, at = "ai list", 0
+                else:
+                    if page == "ai": picked["ai"] = (set(), {a[0] for a in AI}, {"t3code"})[at]
+                    return mode, " ".join(a[0] for a in APPS + AI if a[0] in picked["apps"] | picked["ai"])
 
 
 # --- live progress -----------------------------------------------------------------------------------------------
@@ -1447,7 +1544,7 @@ def watch():
                 else: rows += ["  " + x for x in live[:room]]
                 if not live and not log: rows.append("  " + text("Making sure every tool starts" if work.checks else "Starting up", SOFT) + text(f"  {work.checks} checked" if work.checks else "", FAINT))
             rows = rows[:h - 2]; rows += [""] * (h - 2 - len(rows))
-            rows += ["", "  " + text("l", SOFT) + text(" hide the log   " if log else " show the log   ", FAINT) + text("q", SOFT) + text(" close this screen, and it keeps installing", FAINT)]
+            rows += ["", "  " + text("l", SOFT) + text(" hide the log   " if log else " show the log   ", FAINT) + text("q", SOFT) + text(" close this screen, and it keeps installing" if W > 62 else " close, and it keeps going", FAINT)]
             s.draw(rows); k = s.key(0.09)
             if k == "l": log = not log
             if k in ("q", "esc"): return False
@@ -1460,7 +1557,11 @@ def finish():
     good = sum(work.done.values()); print("\n  " + paint("Your lab is ready.", 0, 0.7, True) + text(f"  {good} steps in {clock(took)}, and {work.checks} tools checked." if took else "", SOFT))
     for b in work.bad: print("  " + text("✗ ", BAD) + text(b, WHITE))
     if work.bad: print("  " + text("Run setup.sh again to retry. The logs are in ~/.hacking-lab/logs.", SOFT))
-    print("\n  " + text("Log out and back in, and your tools are in the Apps menu in the top bar." if FRESH else "Open a new terminal, and the tools are ready to use.", WHITE) + "\n")
+    print("\n  " + text("Log out and back in, and your tools are in the Apps menu in the top bar." if FRESH else "Open a new terminal, and the tools are ready to use.", WHITE))
+    more = {"burp-mcp", "ghidra-mcp", "fourfold", "cloudflare-audit", "trailofbits"} & set(PICKS)
+    if "t3code" in PICKS: print("  " + text("Open T3 Code to sign in to your AI agent." + (" LAB.md has the message that finishes your AI add-ons." if more else ""), WHITE))
+    elif more: print("  " + text("LAB.md has the message that finishes your AI add-ons.", WHITE))
+    print()
 
 if __name__ == "__main__":
     try:
@@ -1530,5 +1631,5 @@ case ${1:-} in
   --look)   mkdir -p "$STATE"; look force; fastfetch_logo force ;;
   --ubuntu-look) look reset; fastfetch_logo reset ;;
   --status) if can_draw && [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then screen watch; else show_status; fi ;;
-  *)        sed -n '2,30p' "$SELF"; exit 1 ;;
+  *)        sed -n '2,32p' "$SELF"; exit 1 ;;
 esac

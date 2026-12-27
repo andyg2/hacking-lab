@@ -57,7 +57,7 @@ Change all of these together, so they match:
 
 - Start servers, containers or vulnerable apps on its own.
 - Change the VM's own settings, like its display or network.
-- Install anything from the [AI section](README.md#ai), or add anything to someone's AI agent.
+- Install anything from the [AI section](README.md#ai) unless the user picked it, or change someone's AI agent.
 - Change menus, themes or apps in a tools-only setup.
 
 ## License

@@ -60,7 +60,7 @@ Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM 
 
 ## Install the tools
 
-You don't have to install all of this by hand. [setup.sh](setup.sh) installs the tools on this list, on Intel, AMD and ARM64, and checks that they start. You add the Burp and browser extensions yourself, along with everything in the [AI](#ai) section and anything that needs its own public server.
+You don't have to install all of this by hand. [setup.sh](setup.sh) installs the tools on this list, on Intel, AMD and ARM64, and checks that they start. You add the Burp and browser extensions yourself, along with anything that needs its own public server. The tools in the [AI](#ai) section are only added if you ask for them.
 
 There are two ways to set it up:
 
@@ -73,6 +73,7 @@ You can add any of these packs to either one:
 - **code** - [VS Code](https://code.visualstudio.com), for reading source code and writing your own tools.
 - **network** - [FreeRDP](https://www.freerdp.com) and [smbclient](https://www.samba.org) for Windows machines, [ProxyChains](https://github.com/rofl0r/proxychains-ng) to send any tool through a proxy, and [socat](http://www.dest-unreach.org/socat/) to connect and forward almost anything.
 - **terminal** - [fzf](https://github.com/junegunn/fzf) and [ripgrep](https://github.com/BurntSushi/ripgrep) for fast searching, [rlwrap](https://github.com/hanslub42/rlwrap) for history in basic shells, and [ExifTool](https://exiftool.org) for hidden details in files. It adds [zsh](https://www.zsh.org) too, which a fresh lab always has.
+- **ai** - [T3 Code](https://t3.codes), an app for AI agents like Claude Code and Codex, and the tools in the [AI](#ai) section.
 
 ### With the script (recommended)
 
@@ -86,20 +87,23 @@ cd hacking-lab && bash setup.sh
 
 ![The setup in a terminal, with a colorful progress bar at 49% and a smaller bar for each group of tools](assets/screenshots/installer.webp)
 
-It asks what you want, then shows you the progress. You can close the window and it keeps installing. To skip the questions, put your answers in the command:
+It asks how to set up the lab, which extra apps you want, and whether you want AI in it. For apps and AI you can take everything, nothing, or pick from a list. Then it shows you the progress. You can close the window and it keeps installing. To skip the questions, put your answers in the command:
 
 ```bash
 bash setup.sh --fresh --with all
 bash setup.sh --tools
 bash setup.sh --with notes,network
 bash setup.sh --tools --with all
+bash setup.sh --fresh --with all,ai
 ```
+
+`all` is every pack except `ai`, so you only get AI tools when you ask for them. You can also name one app or tool, like `--with obsidian,t3code`.
 
 After a fresh lab, log out and back in to see the Apps menu.
 
 ### With an AI agent
 
-Already use a coding agent? It can set up the lab for you instead. [AGENTS.md](AGENTS.md) tells it how to run the script and fix anything that breaks. It asks which setup you want and whether to add the extra software, and does the rest.
+Already use a coding agent? It can set up the lab for you instead. [AGENTS.md](AGENTS.md) tells it how to run the script and fix anything that breaks. It asks which setup you want, whether to add the extra software, and whether you want AI in the lab. Then it does the rest.
 
 The agent runs on your own computer and sets up the VM from there, so you don't have to sign in to anything inside the VM. These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
 
@@ -123,7 +127,7 @@ The agent runs on your own computer and sets up the VM from there, so you don't 
 
    > Set up my hacking lab. The VM is username@address.
 
-It asks you two multiple choice questions. Then it gives you one command to paste, and you type the VM's password. That's all you have to do.
+It asks you three multiple choice questions. Then it gives you one command to paste, and you type the VM's password. That's all you have to do.
 
 ### Update it or change it
 
@@ -335,16 +339,19 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 ## AI
 
-The setup doesn't install any of these, because everyone uses a different AI agent. Yours can add them for you:
+The setup asks if you want AI in your lab. You can take everything here, only T3 Code, a few you pick, or nothing. Already set up without it? Run `bash setup.sh --with ai`, or name the ones you want, like `--with t3code,openhack`.
 
-1. Install your favorite agent inside the VM: [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai) or another one.
-2. Open it in the `hacking-lab` folder and paste this:
+**[T3 Code](https://t3.codes) is one app for your AI agents.** It's free and [open source](https://github.com/pingdotgg/t3code), and it runs Claude Code, Codex and others with the account you already have. To get started:
+
+1. Open T3 Code from the Apps menu. Its welcome page installs your agent and signs you in.
+2. Go to Settings > Threads > Permissions and pick **Supervised**. It starts on Full access, where your agent runs commands without asking you first.
+3. Picked an add-on that plugs into your agent? Open the `hacking-lab` folder in T3 Code and paste this:
 
    ```text
-   Read AGENTS.md, then help me pick my AI add-ons.
+   Read AGENTS.md, then finish my AI add-ons.
    ```
 
-It explains each one, asks which ones you want, and adds only those. Rather do it yourself? Each link has the instructions.
+Your agent connects the ones you picked and walks you through any clicks in Burp or Ghidra. T3 Code sends its makers some usage data, like which models you use, but not your code or prompts. You can turn that off in Settings > General. Prefer another app, or your terminal? The add-ons work there too, and each link has the instructions.
 
 - [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp and most agents.
 - [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version. Works with most agents.

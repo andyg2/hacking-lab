@@ -1,14 +1,14 @@
 # Set up this hacking lab
 
-You are setting up an Ubuntu VM as a hacking lab, usually from the user's own computer. `setup.sh` installs the tools in `README.md`, except the AI section, on Intel, AMD and ARM64. Your job is to run it, fix what fails, and keep it working.
+You are setting up an Ubuntu VM as a hacking lab, usually from the user's own computer. `setup.sh` installs the tools in `README.md` on Intel, AMD and ARM64. The ones in the AI section are only installed if the user picks them. Your job is to run it, fix what fails, and keep it working.
 
-**Ask the two questions in step 1, then don't ask anything else.** Don't ask what the lab is for. After the questions, the user pastes one command and types the VM's password. You do the rest. Only stop for something in this document that says to stop.
+**Ask the three questions in step 1, then don't ask anything else.** Don't ask what the lab is for. After the questions, the user pastes one command and types the VM's password. You do the rest. Only stop for something in this document that says to stop.
 
-**Never change the user's AI agent.** Don't install skills, plugins, MCP servers or anything like them, on their computer or in the VM. Never install anything from the AI section of `README.md` as part of the setup, never offer to, and never add it to `setup.sh`. The one exception is when the user asks you to help with their AI add-ons. Then follow [Adding AI add-ons](#adding-ai-add-ons).
+**Never change the user's AI agent.** Don't add skills, plugins, MCP servers or anything like them to it, on their computer or in the VM. The one exception is when the user asks you to add or finish their AI add-ons. Then follow [Adding AI add-ons](#adding-ai-add-ons). Only use `ai`, or the name of an AI tool, with `--with` when the user picked it.
 
 ## 1. Ask how they want it
 
-Ask both questions at once, as multiple choice. Use your multiple choice question tool if you have one. If the user already told you the answer, don't ask that question. If they don't mind, use a fresh lab with all of it.
+Ask all three questions at once, as multiple choice. Use your multiple choice question tool if you have one. If the user already told you the answer, don't ask that question. If they don't mind, use a fresh lab with all the extra software and no AI.
 
 **How should I set it up?** Pick one.
 
@@ -20,6 +20,12 @@ Ask both questions at once, as multiple choice. Use your multiple choice questio
 - **All of it** (recommended with a fresh lab): Obsidian and KeePassXC for notes and passwords, VS Code for code, FreeRDP, smbclient, ProxyChains and socat for networks, and fzf, ripgrep, rlwrap and ExifTool for the terminal. With tools only, this also makes zsh their default shell.
 - **None:** only the lab's own tools.
 
+**Do you want AI in the lab?** Pick one. Don't recommend an answer.
+
+- **Not now:** they can add it later.
+- **T3 Code and the AI tools:** T3 Code is an app inside the VM for agents like Claude Code and Codex. They sign in there with their own account. The tools are the ones in the AI section of `README.md`.
+- **Only T3 Code.**
+
 Their answers become options for `setup.sh`:
 
 | Answer | Options |
@@ -28,12 +34,15 @@ Their answers become options for `setup.sh`:
 | Tools only | `--tools` |
 | All of it | `--with all` |
 | None | Leave `--with` out |
+| Not now | Nothing to add |
+| T3 Code and the AI tools | `--with ai` |
+| Only T3 Code | `--with t3code` |
 
-Don't offer them one by one. If they ask for only some, `--with` also takes packs (`notes`, `code`, `network`, `terminal`) and single tools, like `--with notes,socat`. The script remembers the choices, so don't ask again when you update.
+`all` never includes AI, so all of both is `--with all,ai`. Don't offer them one by one. If they ask for only some, `--with` also takes packs (`notes`, `code`, `network`, `terminal`) and single tools, like `--with notes,socat`. The AI ones are `t3code`, `openhack`, `promptfoo`, `burp-mcp`, `ghidra-mcp`, `fourfold`, `cloudflare-audit` and `trailofbits`. The script remembers the choices, so don't ask again when you update.
 
 ## 2. Run the script
 
-**Work out where you're running.** If you're already inside the Ubuntu VM, ask the user to run `bash setup.sh` with their options in their own terminal, because it needs their password. Without options it asks them the same two questions. Then go to step 3.
+**Work out where you're running.** If you're already inside the Ubuntu VM, ask the user to run `bash setup.sh` with their options in their own terminal, because it needs their password. Without options it asks them the same three questions. Then go to step 3.
 
 **From the user's computer, work in the VM over SSH.** Everything gets installed in the VM. On the user's computer, only add an SSH key and one entry in `~/.ssh/config`.
 
@@ -87,6 +96,7 @@ Don't scan, attack or send requests to anything to test a tool.
 
 **Left for the user:**
 
+- **AI, if they picked it:** opening T3 Code and signing in to their agent. `LAB.md` has a section called AI with their picks and the message to paste. Tell them T3 Code starts on Full access, where the agent runs commands without asking, and that Supervised is under Settings > Threads > Permissions. Never change that setting for them.
 - **Burp Suite extensions:** Autorize, HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp. Titus has one as well, already downloaded: Extensions > Add, then `~/tools/titus/titus-burp.jar`.
 - **Browser extension:** DOMLogger++.
 - **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
@@ -119,7 +129,9 @@ If `~/LAB.md` or `~/hacking-lab/LAB.md` exists in the VM, the lab is already set
 
 ## Adding AI add-ons
 
-Only do this when the user asks for it themselves. It isn't part of the setup.
+Only do this when the user asks for it themselves, or asks you to finish the ones they picked during the setup.
+
+**Finishing the ones they picked:** the AI section of `LAB.md` lists them, and says what's already downloaded. The user already chose, so skip step 3 and only do those. Leave out any that already work, and say which ones don't work with you. If `LAB.md` lists none, help them pick with the steps below.
 
 1. **Read `LAB.md` and the AI section of `README.md`.** If there's no `LAB.md`, the lab isn't set up yet, so do that first. If you're running outside the VM, tell the user that Burp and Ghidra run inside it, so the agent that uses them should too. Help them install one there, then carry on in that one.
 2. **Explain every add-on that works with you,** in a sentence or two each, for someone who has never used it: what it does, what it can see or change, and whether it needs a paid account or sends their code to someone else. Then name the ones that don't work with you.
@@ -130,6 +142,6 @@ Only do this when the user asks for it themselves. It isn't part of the setup.
 
 ## Changing the tool list
 
-`README.md`, `setup.sh` and its menu list have to match, except for the AI section, which is never installed. When you add or remove a tool, change all of them.
+`README.md`, `setup.sh` and its menu list have to match. Anything in the AI section has to stay behind its own name in `pick`, and out of `all`, so nobody gets it without asking. When you add or remove a tool, change all of them.
 
 Install a tool the way its own README says to. Use its download if that's the latest version and there's one for both Intel and ARM64. If its last release is months behind the code, use the repo. `go install ...@latest` can get an old version when a project's version numbers don't fit Go's rules, so compare it with the release page. `go_tool`, `pip_tool`, `pip_repo`, `venv_tool`, `gem_tool`, `rust_tool` and `release` in `setup.sh` cover most tools.
