@@ -239,7 +239,7 @@ system_part() {
     chmod a+r /etc/apt/keyrings/docker.asc
     printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/docker.asc\n' \
       "$VERSION_CODENAME" "$(dpkg --print-architecture)" > /etc/apt/sources.list.d/docker.sources
-    $apt update
+    $apt update || true     # one broken source, like an install disc that's gone, fails this but not the rest
     $apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   )
   if [ $? = 0 ]; then echo "OK docker"; else echo "FAILED docker"; fi >> $SYS/status; rm -f $SYS/running/docker

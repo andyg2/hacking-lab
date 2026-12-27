@@ -80,7 +80,7 @@ You can add any of these packs to either one:
 This is the easiest way. Open a terminal in your Ubuntu VM and paste this in:
 
 ```bash
-sudo apt update && sudo apt install -y git
+sudo apt update; sudo apt install -y git
 git clone https://github.com/haccer/hacking-lab.git
 cd hacking-lab && bash setup.sh
 ```
@@ -110,7 +110,7 @@ The agent runs on your own computer and sets up the VM from there, so you don't 
 1. In your Ubuntu VM, open a terminal, turn on SSH, and get the VM's address and your username:
 
    ```bash
-   sudo apt update && sudo apt install -y openssh-server
+   sudo apt update; sudo apt install -y openssh-server
    hostname -I
    whoami
    ```
