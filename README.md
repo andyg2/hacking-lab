@@ -47,6 +47,7 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 - [Wordlists and payloads](#wordlists-and-payloads)
 - [References](#references)
 - [Places to practice](#places-to-practice)
+- [Contributing](#contributing)
 - [Xen Cyber Academy](#xen-cyber-academy)
 
 ## Build the VM
@@ -381,6 +382,10 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 - [Ethernaut](https://ethernaut.openzeppelin.com) - Hack one contract per level.
 - [Damn Vulnerable DeFi](https://www.damnvulnerabledefi.xyz) - Harder challenges based on DeFi.
+
+## Contributing
+
+Found something broken, or know a tool that belongs here? [CONTRIBUTING.md](CONTRIBUTING.md) shows you how to report it, suggest it or send a fix.
 
 ## Xen Cyber Academy
 
