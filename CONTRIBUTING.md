@@ -60,6 +60,10 @@ Change all of these together, so they match:
 - Install anything from the [AI section](README.md#ai), or add anything to someone's AI agent.
 - Change menus, themes or apps in a tools-only setup.
 
+## License
+
+What you send in is shared under the same license as the rest of the repo, [Apache 2.0](LICENSE).
+
 ## Security problems
 
 Please don't open a public issue for those. See [SECURITY.md](SECURITY.md).

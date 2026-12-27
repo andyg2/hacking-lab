@@ -28,6 +28,7 @@
 # Run it again at any time to update. Each tool is installed the way its makers say to, and always the newest version,
 # so there are no version numbers to maintain. Tools whose published version is far behind come straight from their repo.
 # Logs: ~/.hacking-lab/logs and /var/log/hacking-lab
+# Copyright 2026 Cody Zacharias. SPDX-License-Identifier: Apache-2.0
 
 SELF=$(readlink -f "$0")
 SYS=/var/log/hacking-lab

@@ -1,3 +1,4 @@
+// Copyright 2026 Cody Zacharias. SPDX-License-Identifier: Apache-2.0
 // Dresses GNOME's own Apps Menu extension. It adds no menu of its own, so if this is
 // turned off, or a GNOME update changes something, the plain menu is still there.
 import Clutter from 'gi://Clutter';

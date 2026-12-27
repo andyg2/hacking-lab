@@ -398,6 +398,12 @@ It explains each one, asks which ones you want, and adds only those. Rather do i
 
 Found something broken, or know a tool that belongs here? [CONTRIBUTING.md](CONTRIBUTING.md) shows you how to report it, suggest it or send a fix.
 
+## License
+
+[Apache 2.0](LICENSE). You can use this, change it and share it, for work too. If you share it, keep the [NOTICE](NOTICE) file with it and say what you changed.
+
+The license doesn't cover the Xen name and logo, or the logos and icons of other projects and sites. Those belong to their owners. The tools have their own licenses.
+
 ## Xen Cyber Academy
 
 This list gives you the tools. The [Xen Cyber Academy](https://xen.world/academy) shows you what to learn, where to learn it and how to practice it, in order, until you're finding real bugs on real targets. You get feedback on your work the whole way.
