@@ -576,6 +576,11 @@ semgrep_rules() {   # without its GitHub settings, because Semgrep reads those a
   local d=$TOOLS/semgrep-rules; clone $GH/trailofbits/semgrep-rules "$d"
   git -C "$d" sparse-checkout set --no-cone '/*' '!/.github/'
 }
+lse() {   # its repo keeps the checks for known bugs apart, and its last release is from 2023, so put them in with its own script
+  local d; d=$(mktemp -d "$STATE/tmp/lse.XXXX"); clone $GH/diego-treitos/linux-smart-enumeration "$d/lse"; cd "$d/lse"
+  bash tools/package_cvs_into_lse.sh; [ "$(wc -c < lse_cve.sh)" -gt "$(wc -c < lse.sh)" ]; bash -n lse_cve.sh
+  install -D -m 755 lse_cve.sh "$TOOLS/lse/lse.sh"; cd "$TOOLS"; rm -rf "$d"
+}
 defihacklabs() { clone $GH/SunWeb3Sec/DeFiHackLabs "$TOOLS/DeFiHackLabs"; cd "$TOOLS/DeFiHackLabs"; git submodule update -q --init --recursive --depth 1; }
 exploitdb() {
   clone https://gitlab.com/exploit-database/exploitdb.git "$TOOLS/exploitdb"; ln -sf "$TOOLS/exploitdb/searchsploit" "$BIN/"
@@ -644,7 +649,7 @@ user_part() {
   [ "$MODE" = tools ] || { run look look set; run homepage home_page; run fastfetch fastfetch_logo set; }
 
   # Their makers' own downloads, when that's also the latest version. It's much faster than building them here.
-  # pspy runs on other machines, so it comes ready for each kind. These don't need the Ubuntu packages, so they start right away.
+  # pspy and traitor run on other machines, so they come ready for each kind. These don't need the Ubuntu packages, so they start right away.
   ( POOL=8
     bg trufflehog   release trufflehog trufflesecurity/trufflehog "_linux_$GOARCH\.tar\.gz$" bins trufflehog
     bg sliver       release sliver BishopFox/sliver "^sliver-server_linux-$GOARCH$" raw "$BIN/sliver-server"
@@ -667,6 +672,8 @@ user_part() {
       bg "peass-$f" release "peass-$f" peass-ng/PEASS-ng "^${f/./\\.}$" raw "$TOOLS/peass/$f"; done
     for f in pspy64 pspy64s pspy32 pspy32s; do
       bg $f release $f DominicBreuker/pspy "^$f$" raw "$TOOLS/pspy/$f"; done
+    for f in traitor-amd64 traitor-386; do
+      bg $f release $f liamg/traitor "^$f$" raw "$TOOLS/traitor/$f"; done
     bg go        go_
     bg burp      burp
     # The AI tools, only the ones that were picked
@@ -712,6 +719,7 @@ E
     bg phpggc        phpggc
     bg blutter       blutter
     bg semgrep-rules semgrep_rules
+    bg lse           lse
     bg frida-scripts clone $GH/httptoolkit/frida-interception-and-unpinning "$TOOLS/frida-interception-and-unpinning"
     want ghidra-mcp && bg ghidra-mcp ghidra_mcp
     bg evil-winrm    gem_tool evil-winrm
@@ -822,6 +830,8 @@ Exploitation|searchsploit|help searchsploit -h|Searches Exploit-DB from your ter
 Exploitation|Metasploit|run msfconsole|Exploits, payloads and listeners.
 Exploitation|Sliver|run sliver-server|Controls the machines you've gained access to, from one place.
 Exploitation|linPEAS and winPEAS|open ~/tools/peass|Search Linux and Windows for ways to get root or admin.
+Exploitation|lse|open ~/tools/lse|Checks Linux for ways to get root, and shows only the serious ones first.
+Exploitation|traitor|open ~/tools/traitor|Finds ways to get root on Linux, and can use them for you.
 Exploitation|pspy|open ~/tools/pspy|Watches Linux processes and scheduled jobs without needing root.
 Passwords and Wordlists|hashcat|help hashcat --help|Cracks hashes fast, using your graphics card.
 Passwords and Wordlists|John the Ripper|help john --help|Cracks hashes, and pulls them out of zip files, SSH keys and more.
@@ -1388,7 +1398,7 @@ GROUPS = [
     ("Office networks", "impacket:14 netexec:57 certipy:16 adidnsdump coercer:14 manspider:20 krbrelayx:9 sccmhunter:29 responder:7 "
      "bloodhound:60 evil-winrm:30 snowpick ligolo-proxy ligolo-agent sliver:30"),
     ("Cloud", "cloudfox:6 azurehound pacu:50"),
-    ("Computers", "metasploit:90 john:34 exploitdb:8 pspy64 pspy64s pspy32 pspy32s peass-linpeas.sh peass-winPEASany.exe "
+    ("Computers", "metasploit:90 john:34 exploitdb:8 lse traitor-amd64 traitor-386 pspy64 pspy64s pspy32 pspy32s peass-linpeas.sh peass-winPEASany.exe "
      "peass-winPEASx64.exe peass-winPEASx86.exe peass-winPEAS.bat"),
     ("Apps and phones", "ghidra:55 ghidra-native:33 jadx:9 pwndbg:7 frida-tools:5 frida-scripts objection:5 hermes-dec blutter mobsf:60"),
     ("Crypto", "foundry:10 slither-analyzer:11 heimdall:110 defihacklabs:3"),

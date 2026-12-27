@@ -111,7 +111,7 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 - **Where tools come from:** each one is installed the way its makers say to, at its newest version. When a tool's download is also its latest version, `setup.sh` uses that (`release`), because it's fastest. When the published version is far behind the code, it takes the code from the repo instead: `go install` with `@HEAD` for Go tools, `pip_repo` for Python ones, `rust_tool` for heimdall-rs. Those are compiled in the VM, so nuclei and heimdall-rs take the longest.
 - **Wireshark** captures without `sudo`, because the script puts the user in the `wireshark` group. That starts after they log out and back in. Never run Wireshark as root.
 - **John the Ripper** isn't Ubuntu's package, because that one isn't the "jumbo" version, which has the `*2john` tools.
-- **pspy, linPEAS and winPEAS** run on the target, so they're only downloaded, to `~/tools/pspy` and `~/tools/peass`.
+- **linPEAS, winPEAS, lse, traitor and pspy** run on the target, so they're only downloaded, to `~/tools/peass`, `~/tools/lse`, `~/tools/traitor` and `~/tools/pspy`. lse is the shorter read: `-l1` and `-l2` show more. traitor can exploit what it finds, so use `-c` when the user only wants to look.
 - **hashcat:** a VM usually can't use the graphics card, so it's slow. Suggest installing it on the main computer as well.
 - **ysoserial** runs on Java 8, because some of its payloads don't work on a newer Java. Everything else uses Java 25, so leave that as the default.
 - **Docker** needs `sudo`. The user isn't added to the `docker` group, because that group works like root without a password.

@@ -298,6 +298,8 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 ### Privilege escalation
 
 - [linPEAS and winPEAS](https://github.com/peass-ng/PEASS-ng) - Search Linux and Windows for ways to get root or admin.
+- [lse](https://github.com/diego-treitos/linux-smart-enumeration) - Checks Linux for ways to get root, and shows only the serious ones first. Add `-l1` to see more.
+- [traitor](https://github.com/liamg/traitor) - Finds ways to get root on Linux, and can use them for you. Add `-c` to only look. The OSCP doesn't allow tools that exploit automatically.
 - [pspy](https://github.com/DominicBreuker/pspy) - Watches Linux processes and scheduled jobs without needing root.
 
 ### Password cracking
