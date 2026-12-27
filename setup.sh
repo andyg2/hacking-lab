@@ -213,13 +213,19 @@ system_part() {
     bind9-dnsutils openvpn pipx python3-venv python3-dev python3-pip build-essential pkg-config
     cmake ninja-build cargo rustc libssl-dev zlib1g-dev libgmp-dev libpcap-dev libbz2-dev libffi-dev
     libkrb5-dev libreadline-dev libyaml-dev libcurl4-openssl-dev libicu-dev libcapstone-dev
-    python3-pyelftools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap hashcat
+    python3-pyelftools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap wireshark hashcat
     pocl-opencl-icd krb5-user adb bubblewrap $helper"
+  # Wireshark's package asks if its "wireshark" group may capture traffic. Without that, it only works as root.
+  # A Wireshark that was already here keeps its own setting.
+  local shark=; if ! dpkg-query -W -f '${Status}' wireshark-common 2>/dev/null | grep -q 'ok installed'; then
+    shark=1; echo "wireshark-common wireshark-common/install-setuid boolean true" | debconf-set-selections; fi
   : > $SYS/running/ubuntu-packages; $apt update
   # All at once is fast. If one package is missing, fall back to one at a time.
   if ! $apt -o APT::Status-Fd=5 install $pkgs 5> $SYS/apt; then
     for p in $pkgs; do $apt install "$p" || failed+=("$p"); done
   fi
+  if [ -n "$shark" ] && [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && getent group wireshark > /dev/null; then
+    usermod -aG wireshark "$SUDO_USER"; fi
   touch $APT_DONE; rm -f $SYS/running/ubuntu-packages; : > $SYS/running/docker
   if [ ${#failed[@]} = 0 ]; then echo "OK ubuntu-packages" >> $SYS/status
   else echo "FAILED ubuntu-packages: ${failed[*]}" >> $SYS/status; fi
@@ -822,6 +828,7 @@ Passwords and Wordlists|John the Ripper|help john --help|Cracks hashes, and pull
 Passwords and Wordlists|SecLists|open ~/wordlists/SecLists|Wordlists for paths, usernames, passwords and more.
 Passwords and Wordlists|Assetnote wordlists|open ~/wordlists/assetnote|Web wordlists for dirsearch and ffuf.
 Passwords and Wordlists|PayloadsAllTheThings|open ~/wordlists/PayloadsAllTheThings|Payloads and bypasses for every web bug class.
+Internal Networks|Wireshark|app wireshark|Shows the traffic on your network, packet by packet.
 Internal Networks|Impacket|help ls ~/.local/share/pipx/venvs/impacket/bin|Python scripts for working with Windows protocols.
 Internal Networks|NetExec|help nxc -h|Tests credentials and lists shares across many hosts.
 Internal Networks|BloodHound CE|run bloodhound|Draws the paths from the user you have to Domain Admin.
@@ -980,9 +987,12 @@ for cat in order:
 # and the icon inside their own files
 windows = {"Burp Suite": ("install4j-burp-StartBurp", "", ""),
            "Ghidra": ("ghidra-Ghidra", "/tools/ghidra/Ghidra/Framework/Gui/lib/Gui.jar", "images/GhidraIcon256.png"),
-           "jadx": ("jadx-gui-JadxGUI", "/tools/jadx/lib/jadx-*-all.jar", "logos/jadx-logo.svg")}
+           "jadx": ("jadx-gui-JadxGUI", "/tools/jadx/lib/jadx-*-all.jar", "logos/jadx-logo.svg"),
+           "Wireshark": ("org.wireshark.Wireshark", "", "org.wireshark.Wireshark")}      # its icon comes with Ubuntu's package
 def own_icon(name, fallback):
     _, jar, inside = windows.get(name, ("", "", ""))
+    if inside and not jar:
+        return inside
     try:
         found = f"{icons}/{slugify(name)}{os.path.splitext(inside)[1]}"
         data_ = zipfile.ZipFile(glob.glob(home + jar)[0]).read(inside)
@@ -1033,7 +1043,7 @@ everyday = ["obsidian.desktop", "org.keepassxc.KeePassXC.desktop", "com.microsof
 ai_apps = ["t3code.desktop"]      # it has its own window and icon, so its own entry goes in the AI category
 if os.path.exists("/usr/share/applications/t3code.desktop"):
     folders.setdefault("AI", [])
-twice = ["chromium_daemon.desktop", "xfreerdp.desktop"]      # already in the menu under another entry
+twice = ["chromium_daemon.desktop", "xfreerdp.desktop", "org.wireshark.Wireshark.desktop"]      # already in the menu under another entry
 if any(os.path.exists(f"{d}/{f}") for f in everyday for d in
        ("/usr/share/applications", "/usr/local/share/applications", "/var/lib/snapd/desktop/applications", apps)):
     folders["Everyday Apps"] = []
@@ -1246,6 +1256,7 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
       "run pwndbg") action="pwndbg --version" ;;
       "run sliver-server") action="sliver-server --help" ;;
       "run openhack") action="openhack --version" ;;
+      "app wireshark") action="wireshark --version" ;;
       *) continue ;;
     esac
     while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
@@ -1325,6 +1336,7 @@ write_report() {   # "hacking-lab info" shows it
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
     echo "- Update everything: \`hacking-lab upgrade\`. Add something: \`hacking-lab add\` and its name."
     echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\`, \`mobsf\` or \`firepwn\`. Stop BloodHound with \`bloodhound stop\`, and the others with Ctrl+C."
+    echo "- Wireshark can see your network once you've logged out and back in."
     echo "- Running an exploit you downloaded? Go into its folder and put \`sandbox\` in front of the command. See \`sandbox --help\`."
     [ ! -e "$STATE/safe-chain-on" ] || echo "- Safe Chain checks what you install with pip and npm for malware. Turn it off with \`safe-chain teardown\`, and back on with \`safe-chain setup\`."
     if [ "$MODE" = fresh ]; then

@@ -109,6 +109,7 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 
 - **httpx:** ProjectDiscovery's tool and the Python `httpx` library both install a command called `httpx`. Theirs should be the one that runs.
 - **Where tools come from:** each one is installed the way its makers say to, at its newest version. When a tool's download is also its latest version, `setup.sh` uses that (`release`), because it's fastest. When the published version is far behind the code, it takes the code from the repo instead: `go install` with `@HEAD` for Go tools, `pip_repo` for Python ones, `rust_tool` for heimdall-rs. Those are compiled in the VM, so nuclei and heimdall-rs take the longest.
+- **Wireshark** captures without `sudo`, because the script puts the user in the `wireshark` group. That starts after they log out and back in. Never run Wireshark as root.
 - **John the Ripper** isn't Ubuntu's package, because that one isn't the "jumbo" version, which has the `*2john` tools.
 - **pspy, linPEAS and winPEAS** run on the target, so they're only downloaded, to `~/tools/pspy` and `~/tools/peass`.
 - **hashcat:** a VM usually can't use the graphics card, so it's slow. Suggest installing it on the main computer as well.
