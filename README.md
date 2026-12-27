@@ -346,7 +346,7 @@ The setup asks if you want AI in your lab. You can take everything here, only T3
 
 **[T3 Code](https://t3.codes) is one app for your AI agents.** It's free and [open source](https://github.com/pingdotgg/t3code), and it runs Claude Code, Codex and others with the account you already have. To get started:
 
-1. Open T3 Code from the Apps menu. Its welcome page installs your agent and signs you in.
+1. Open T3 Code from the dock or the Apps menu. Its welcome page installs your agent and signs you in.
 2. Go to Settings > Threads > Permissions and pick **Supervised**. It starts on Full access, where your agent runs commands without asking you first.
 3. Picked an add-on that plugs into your agent? Open any folder in T3 Code and paste this:
 

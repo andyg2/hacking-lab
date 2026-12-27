@@ -39,6 +39,7 @@ APT_DONE=/run/hacking-lab-apt-done
 STATE=$HOME/.hacking-lab
 REPO=$STATE/repo           # our own copy of this repo, for the hacking-lab command
 LAB=$STATE/LAB.md          # what was installed
+T3_APP=/usr/share/applications/t3code.desktop
 BIN=$HOME/.local/bin
 TOOLS=$HOME/tools
 LISTS=$HOME/wordlists
@@ -757,6 +758,7 @@ E
     for _ in $(seq 360); do grep -q BIG-DONE $SYS/status 2>/dev/null && break; sleep 5; done
   fi
   [ "$MODE" = tools ] || run menu build_menu
+  [ "$MODE" = tools ] || ! want t3code || run dock dock_t3code
   check_tools
   write_report
   echo "ALL-DONE $(date '+%F %T')" >> "$STATE/status"
@@ -1107,7 +1109,7 @@ org.gnome.shell.extensions.dash-to-dock show-trash false
 org.gnome.shell.extensions.dash-to-dock show-mounts false
 org.gnome.shell.extensions.dash-to-dock show-show-apps-button false
 org.gnome.shell.extensions.ding show-home false
-org.gnome.shell favorite-apps ['$TERM_APP', 'firefox_firefox.desktop', 'lab-burp-suite.desktop', 'org.gnome.Nautilus.desktop']
+org.gnome.shell favorite-apps ['$TERM_APP', 'firefox_firefox.desktop', 'lab-burp-suite.desktop',$t3 'org.gnome.Nautilus.desktop']
 E
 }
 
@@ -1126,13 +1128,29 @@ fastfetch_logo() {  # fastfetch_logo [set|force|reset]   our flask in fastfetch,
   mkdir -p "$conf" "${art%/*}" && cp "$THEME/theme/fastfetch/flask.txt" "$art" &&
     sed "s|__HOME__|$HOME|g" "$THEME/theme/fastfetch/config.jsonc" > "$conf/config.jsonc" && touch "$STATE/fastfetch-done"
 }
+dock_t3code() {  # once, after it's installed, so it stays gone if the user takes it out
+  export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
+  [ ! -e "$STATE/dock-t3code" ] || { echo "Already added once, so left alone."; return 0; }
+  [ -e "$T3_APP" ] || { echo "T3 Code isn't installed."; return 1; }
+  python3 -I - <<'PY'
+import ast, subprocess
+key, app, burp = ["org.gnome.shell", "favorite-apps"], "t3code.desktop", "lab-burp-suite.desktop"
+old = ast.literal_eval(subprocess.run(["gsettings", "get", *key], capture_output=True, text=True, check=True).stdout.strip().replace("@as ", ""))
+if app not in old:
+    at = old.index(burp) + 1 if burp in old else len(old)      # next to Burp, else last
+    subprocess.run(["gsettings", "set", *key, str(old[:at] + [app] + old[at:])], check=True)
+PY
+  touch "$STATE/dock-t3code"
+}
+
 look() {  # look [set|force|reset]   "set" only does it once, so an update never undoes the user's own changes
   export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
   command -v gsettings > /dev/null || return 0
   [ "$1" != set ] || [ ! -e "$STATE/look-done" ] || { echo "Already set once, so left alone."; return 0; }
   PIC=$HOME/.local/share/backgrounds/dot-field.jpg TERM_APP=org.gnome.Ptyxis.desktop
   command -v ptyxis > /dev/null || TERM_APP=org.gnome.Terminal.desktop
-  local schema key value id pals term icon
+  local schema key value id pals term icon t3=
+  [ ! -e "$T3_APP" ] || t3=" 't3code.desktop',"      # so setting the look again keeps it in the dock
   if [ "$1" != reset ]; then
     theme_files || { echo "Couldn't download the theme."; return 1; }
     mkdir -p "${PIC%/*}"; cp "$THEME"/wallpapers/* "${PIC%/*}/"    # all of them, so they're in Settings > Appearance
@@ -1304,7 +1322,7 @@ ai_report() {   # what's left to do for the AI tools, since only the user can si
   want t3code || want openhack || [ -n "$t" ] || return 0
   echo; echo "## AI"; echo
   if want t3code; then
-    echo "- T3 Code is in the Apps menu, or type \`t3code\`. Its welcome page installs Claude Code, Codex or another agent, and signs you in."
+    echo "- T3 Code is $([ "$MODE" = tools ] && echo "with your other apps" || echo "in the dock and the Apps menu"), or type \`t3code\`. Its welcome page installs Claude Code, Codex or another agent, and signs you in."
     echo "- It starts on Full access, where the agent runs commands without asking. Pick Supervised under Settings > Threads > Permissions to approve each one."
   fi
   want openhack && echo "- OpenHack's page keeps running after you close it. Stop it with \`openhack dashboard stop\`."
@@ -1366,7 +1384,7 @@ SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 # Every step, by what it's for. A number is about how many seconds it takes, when that's a lot, so the bar moves evenly.
 GROUPS = [
     ("Ubuntu", "ubuntu-packages:120 docker:30 burp-browser own-copy shell-path pip go:8"),
-    ("Your desktop", "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat:15 zsh"),
+    ("Your desktop", "look homepage fastfetch menu-first-pass menu dock firefox-home remove-bloat:15 zsh"),
     ("Protection", "sandbox safe-chain:20 safe-chain-on"),
     ("Recon", "subfinder:35 httpx:4 katana:4 interactsh:15 nuclei:110 nuclei-templates:9 hakoriginfinder surf:20 chromium:20"),
     ("Web and APIs", "burp:50 ffuf dirsearch:9 sqlmap ssrfmap:7 badsecrets:18 recollapse reset-tolkien:15 malicious-pdf phpggc ysoserial:20 "
@@ -1382,12 +1400,12 @@ GROUPS = [
     ("AI", "t3code:40 openhack:5 node:6 promptfoo:45 ghidra-mcp:8 fourfold cloudflare-audit"),
     ("Notes and lists", "obsidian:10 vscode:15 cyberchef seclists:50 payloadsallthethings assetnote:17"),
 ]
-PICKED = {"node": "promptfoo cloudflare-audit"} | {n: n for n in "obsidian vscode t3code openhack promptfoo ghidra-mcp fourfold cloudflare-audit".split()}    # only if asked for
+PICKED = {"node": "promptfoo cloudflare-audit", "dock": "t3code"} | {n: n for n in "obsidian vscode t3code openhack promptfoo ghidra-mcp fourfold cloudflare-audit".split()}    # only if asked for
 STEPS, TITLE = {}, {}
 for title, names in GROUPS:
     for n in names.split():
         n, _, w = n.partition(":")
-        if not FRESH and n in "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat".split(): continue
+        if not FRESH and n in "look homepage fastfetch menu-first-pass menu dock firefox-home remove-bloat".split(): continue
         if n in PICKED and not set(PICKED[n].split()) & set(PICKS) or n == "zsh" and not FRESH and n not in PICKS: continue
         STEPS[n], TITLE[n] = int(w or 2), title
 
