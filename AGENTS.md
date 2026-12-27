@@ -4,7 +4,7 @@ You are setting up an Ubuntu VM as a hacking lab, usually from the user's own co
 
 **Ask the two questions in step 1, then don't ask anything else.** Don't ask what the lab is for. After the questions, the user pastes one command and types the VM's password. You do the rest. Only stop for something in this document that says to stop.
 
-**Never change the user's AI agent.** Don't install skills, plugins, MCP servers or anything like them, on their computer or in the VM. Everything in the AI section of `README.md` is only a list. Never install any of it, and never add it to `setup.sh`. If the user wants something from it, they add it themselves.
+**Never change the user's AI agent.** Don't install skills, plugins, MCP servers or anything like them, on their computer or in the VM. Never install anything from the AI section of `README.md` as part of the setup, never offer to, and never add it to `setup.sh`. The one exception is when the user asks you to help with their AI add-ons. Then follow [Adding AI add-ons](#adding-ai-add-ons).
 
 ## 1. Ask how they want it
 
@@ -79,7 +79,7 @@ Don't scan, attack or send requests to anything to test a tool.
 
 ## 4. Finish
 
-- Check that `~/LAB.md` in the VM is right. The script writes it.
+- Check that `LAB.md` in the VM is right. The script writes it in its own folder, so that's `~/LAB.md` if you copied the script over.
 - For a fresh lab, tell the user to log out of the VM's desktop and back in. That's when the Apps menu appears in the top bar and zsh becomes the default shell. The script also says so in a message on the VM's desktop. Never log them out yourself. For tools only, tell them to open a new terminal.
 - Give a short summary: what works, what failed and why, and what's left for them. Suggest a snapshot named "lab ready".
 - If you worked over SSH, say that it's still on in the VM, that you need it for updates, and how to turn it off.
@@ -115,7 +115,18 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 
 ## Updating the lab
 
-If `~/LAB.md` already exists in the VM, the lab is set up. Get the newest version of this repo, copy `setup.sh` over, and give the user this one command: `ssh -t hacking-lab 'bash ~/setup.sh'`. Then do steps 3 and 4. To add a pack later, put `--with` and its name at the end.
+If `~/LAB.md` or `~/hacking-lab/LAB.md` exists in the VM, the lab is already set up. Get the newest version of this repo, copy `setup.sh` over, and give the user this one command: `ssh -t hacking-lab 'bash ~/setup.sh'`. Then do steps 3 and 4. To add a pack later, put `--with` and its name at the end.
+
+## Adding AI add-ons
+
+Only do this when the user asks for it themselves. It isn't part of the setup.
+
+1. **Read `LAB.md` and the AI section of `README.md`.** If there's no `LAB.md`, the lab isn't set up yet, so do that first. If you're running outside the VM, tell the user that Burp and Ghidra run inside it, so the agent that uses them should too. Help them install one there, then carry on in that one.
+2. **Explain every add-on that works with you,** in a sentence or two each, for someone who has never used it: what it does, what it can see or change, and whether it needs a paid account or sends their code to someone else. Then name the ones that don't work with you.
+3. **Ask which ones they want,** as multiple choice, as many as they like. Don't pick for them, and don't add one they didn't pick.
+4. **Add those, one at a time,** the way each one's own README says to. Only use its link in `README.md`. Add to the settings they already have, and never replace them. Leave each add-on's own permission questions on.
+5. **Some steps are theirs.** Burp and Ghidra add their extensions from inside the program, so give the user those clicks one step at a time and wait. Ghidra's has to match the Ghidra version in `LAB.md`.
+6. **Check that each one works,** and tell them if you need a restart to see it. Finish with one thing to try for each, and how to remove it.
 
 ## Changing the tool list
 

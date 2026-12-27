@@ -127,7 +127,7 @@ It asks you two multiple choice questions. Then it gives you one command to past
 
 ### Update it or change it
 
-When it's done, `LAB.md` in the VM's home folder lists what was installed. To change anything, go to the `hacking-lab` folder in the VM. If you used an agent, open the same folder on your own computer instead and say "Update my hacking lab."
+When it's done, `LAB.md` in the `hacking-lab` folder lists what was installed. To change anything, go to that folder in the VM. If you used an agent, open the same folder on your own computer instead and say "Update my hacking lab."
 
 | Command | What it does |
 | --- | --- |
@@ -333,13 +333,24 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 ## AI
 
-- [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp.
-- [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version.
+The setup doesn't install any of these, because everyone uses a different AI agent. Yours can add them for you:
+
+1. Install your favorite agent inside the VM: [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai) or another one.
+2. Open it in the `hacking-lab` folder and paste this:
+
+   ```text
+   Read AGENTS.md, then help me pick my AI add-ons.
+   ```
+
+It explains each one, asks which ones you want, and adds only those. Rather do it yourself? Each link has the instructions.
+
+- [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp and most agents.
+- [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version. Works with most agents.
 - [fourfold](https://github.com/defuse/fourfold) - Audits a codebase with Claude Code against one rule you set, then tries to disprove every bug it finds.
 - [OpenHack](https://github.com/openhackai/openhack) - Scans source code or a running web app with your AI provider, then checks each bug before it reports it.
-- [Cloudflare security-audit-skill](https://github.com/cloudflare/security-audit-skill) - Turns your coding agent into a code auditor, and has a second agent check every finding.
+- [Cloudflare security-audit-skill](https://github.com/cloudflare/security-audit-skill) - Turns your coding agent into a code auditor, and has a second agent check every finding. Works with Claude Code, Codex, OpenCode and more.
 - [promptfoo](https://github.com/promptfoo/promptfoo) - Tests chatbots and AI agents for prompt injection, jailbreaks and data leaks.
-- [Trail of Bits skills](https://github.com/trailofbits/skills) - Security review and audit skills for Claude Code.
+- [Trail of Bits skills](https://github.com/trailofbits/skills) - Security review and audit skills for Claude Code and Codex.
 
 ## Wordlists and payloads
 

@@ -1170,7 +1170,9 @@ login_note() {   # Ubuntu only loads a new top bar menu at login, so say it on t
   timeout 10 notify-send -u critical -a "Hacking Lab" "Your hacking lab is ready" \
     "Log out and back in to get the Apps menu in the top bar."
 }
-write_report() {
+write_report() {   # next to this script, so an agent opened in this folder finds it
+  local lab=${SELF%/*}/LAB.md
+  [ -w "${SELF%/*}" ] || lab=$HOME/LAB.md
   { echo "# My hacking lab"; echo; echo "Last set up or updated: $(date '+%F %H:%M')"; echo
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
     echo "- Update everything: run \`setup.sh\` again, or ask your agent to update your hacking lab."
@@ -1192,7 +1194,9 @@ write_report() {
     echo; echo "## Versions"; echo
     for f in "$STATE"/versions/*; do echo "- ${f##*/}: $(cut -c1-40 "$f")"; done
     pipx list --short 2>/dev/null | sed 's/^/- /'
-  } > "$HOME/LAB.md"
+  } > "$lab"
+  # It used to be in the home folder
+  if [ "$lab" != "$HOME/LAB.md" ] && [ "$(head -1 "$HOME/LAB.md" 2>/dev/null)" = "# My hacking lab" ]; then rm "$HOME/LAB.md"; fi
 }
 
 screen_code() { cat <<'LAB_SCREEN'
