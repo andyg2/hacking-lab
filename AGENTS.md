@@ -1,6 +1,6 @@
 # Set up this hacking lab
 
-You are setting up a VM as a hacking lab, usually from the user's own computer. It can also be WSL on Windows. `setup.sh` installs the tools in `README.md` on Intel, AMD and ARM64, on Ubuntu 24.04 or newer, Debian 13 or newer, and systems built on those, like Linux Mint. It doesn't support Kali or Parrot, because this lab is meant to replace them. The ones in the AI section are only installed if the user picks them. Your job is to run it, fix what fails, and keep it working.
+You are setting up a VM as a hacking lab, usually from the user's own computer. It can also be WSL on Windows, or a VPS. `setup.sh` installs the tools in `README.md` on Intel, AMD and ARM64, on Ubuntu 24.04 or newer, Debian 13 or newer, and systems built on those, like Linux Mint. It doesn't support Kali or Parrot, because this lab is meant to replace them. The ones in the AI section are only installed if the user picks them. Your job is to run it, fix what fails, and keep it working.
 
 **Ask the three questions in step 1, then don't ask anything else.** Don't ask what the lab is for. After the questions, the user pastes one command and types the VM's password. You do the rest. Only stop for something in this document that says to stop.
 
@@ -13,6 +13,7 @@ Ask all three questions at once, as multiple choice. Use your multiple choice qu
 **How should I set it up?** Pick one.
 
 - **Fresh lab** (recommended for a new VM): every tool, plus a menu sorted by category, zsh, a wallpaper, a dark theme, Mac-style scrolling and a Firefox homepage with useful links. It also removes the office, mail, media and game apps. It needs the GNOME desktop. In WSL, or with another desktop, the script installs only the tools, so skip this question there and use `--tools`.
+- **Server:** only the tools that work in a terminal, for a VPS or anything else without a desktop. Offer this one only for those, and recommend it there.
 - **Tools only:** every tool, plus Safe Chain, which checks pip and npm installs for malware. Nothing else changes. Their menus, shell, wallpaper, theme and apps stay as they are.
 
 **Do you want the extra software too?** Pick one.
@@ -26,12 +27,15 @@ Ask all three questions at once, as multiple choice. Use your multiple choice qu
 - **T3 Code and the AI tools:** T3 Code is an app inside the VM for agents like Claude Code and Codex. They sign in there with their own account. The tools are the ones in the AI section of `README.md`.
 - **Only T3 Code.**
 
+On a server, offer only **Not now** and **The AI tools**, because T3 Code needs a desktop. The script leaves out whatever else needs one.
+
 Their answers become options for `setup.sh`:
 
 | Answer | Options |
 | --- | --- |
 | Fresh lab | `--fresh` |
 | Tools only | `--tools` |
+| Server | `--server` |
 | All of it | `--with all` |
 | None | Leave `--with` out |
 | Not now | Nothing to add |
@@ -51,7 +55,8 @@ Their answers become options for `setup.sh`:
 1. Get the VM's address and the user's name in it. If they didn't give you them, ask them to run `hostname -I` and `whoami` in the VM. In UTM, `utmctl ip-address "<VM name>"` may also show the address.
 2. If SSH doesn't answer, ask them to run `sudo apt install -y openssh-server` in the VM. VirtualBox's default network also needs a port forward to port 22.
    - On a Mac, "No route to host" right away, while the VM is running, usually means macOS is blocking your app from the local network. Ask the user to open System Settings > Privacy & Security > Local Network and turn on the app you run in. The Claude desktop app can have two entries, Claude and Claude Code, and both should be on.
-3. Make a key just for this VM, `~/.ssh/hacking-lab`, with no passphrase so you can use it on your own. Then add this to `~/.ssh/config`, and create the file, readable only by the user, if it doesn't exist. If there's already a `hacking-lab` entry for another machine, ask before changing it.
+3. For a VPS, use the address, user and key they already log in with, and skip making a new key. If they only have root, the script prints the commands to make a normal user. Give them those, and use that user from then on.
+4. For a VM, make a key just for it, `~/.ssh/hacking-lab`, with no passphrase so you can use it on your own. Then add this to `~/.ssh/config`, and create the file, readable only by the user, if it doesn't exist. If there's already a `hacking-lab` entry for another machine, ask before changing it.
 
    ```
    Host hacking-lab
@@ -61,7 +66,7 @@ Their answers become options for `setup.sh`:
      IdentitiesOnly yes
    ```
 
-4. Give the user one command to paste into their own terminal, from this folder. It lets you in, copies the script over and runs it. Put their options at the end. This example is a fresh lab with all the extra software:
+5. Give the user one command to paste into their own terminal, from this folder. It lets you in, copies the script over and runs it. Put their options at the end. This example is a fresh lab with all the extra software:
 
    ```bash
    ssh-copy-id -i ~/.ssh/hacking-lab.pub <name>@<address> && scp setup.sh hacking-lab: && ssh -t hacking-lab 'bash ~/setup.sh --fresh --with all'
@@ -102,7 +107,7 @@ Don't scan, attack or send requests to anything to test a tool.
 - **AI, if they picked it:** opening T3 Code and signing in to their agent. `hacking-lab info` has a section called AI with their picks and the message to paste. Tell them T3 Code starts on Full access, where the agent runs commands without asking, and that Supervised is under Settings > Threads > Permissions. Never change that setting for them.
 - **Burp Suite extensions:** Autorize, HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp. Titus has one as well, already downloaded: Extensions > Add, then `~/tools/titus/titus-burp.jar`.
 - **Browser extension:** DOMLogger++.
-- **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM.
+- **Tools that need a public server:** ezXSS and OOB-Server. Don't set these up in the VM. On a VPS they're still the user's to set up, because they need a domain.
 - **Accounts, API keys and licenses:** WPScan and anything else that asks for one. The user signs up and enters their own keys.
 
 Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless the user asks for that exact thing.
@@ -111,6 +116,7 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 
 - **Differences between systems:** `read_system` in `setup.sh` works out what it's running on. `BASE` is `ubuntu` or `debian`, and decides where packages come from. `DISTRO` is the exact system. For a package with another name somewhere, use `first_of`. For one that some systems don't have, use `if_there`. Debian testing uses Docker's packages for stable Debian.
 - **Unsupported systems:** if the script says a system isn't supported or is too old, stop and tell the user. Don't get around the check.
+- **Servers:** `--server` is `--tools` without anything that needs a window or a browser. In `setup.sh`, `SERVER` is 1 and `MODE` is `tools`. Never open a port, change the firewall or change SSH settings on a server. On a machine with less than 5 GB of memory and swap, it builds one tool at a time.
 - **WSL:** Docker Desktop's own Docker is used if it's shared with that WSL. Listeners can't be reached from other machines without mirrored networking, which is the user's choice to turn on. Never change Windows' settings or its firewall for them.
 - **httpx:** ProjectDiscovery's tool and the Python `httpx` library both install a command called `httpx`. Theirs should be the one that runs.
 - **Where tools come from:** each one is installed the way its makers say to, at its newest version. When a tool's download is also its latest version, `setup.sh` uses that (`release`), because it's fastest. When the published version is far behind the code, it takes the code from the repo instead: `go install` with `@HEAD` for Go tools, `pip_repo` for Python ones, `rust_tool` for heimdall-rs. Those are compiled in the VM, so nuclei and heimdall-rs take the longest.

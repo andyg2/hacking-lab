@@ -20,6 +20,7 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 
 - [Build the VM](#build-the-vm)
   - [Other systems and WSL](#other-systems-and-wsl)
+  - [On a VPS](#on-a-vps)
 - [Install the tools](#install-the-tools)
   - [With the script (recommended)](#with-the-script-recommended)
   - [With an AI agent](#with-an-ai-agent)
@@ -87,18 +88,31 @@ Burp, Ghidra and Wireshark open in their own windows on Windows 11, and on Windo
 - **Keeping things apart.** WSL can open your Windows files and run Windows programs, so a VM is safer for malware and exploits you don't trust. `sandbox` hides your Windows files too.
 - **Snapshots.** WSL doesn't have them, but `wsl --export` in PowerShell saves a copy.
 
+### On a VPS
+
+A VPS is good for long scans, and for listeners the internet can reach. Get one with Ubuntu 24.04 or newer, or Debian 13. Then [run the script](#with-the-script-recommended) over SSH. It sees that there's no desktop and installs the **server** setup, or you can ask for it yourself with `bash setup.sh --server`.
+
+You get every tool that works in a terminal, with `tshark` in place of Wireshark. It leaves out Burp Suite, Ghidra, CyberChef, firepwn, BloodHound, MobSF and Juice Shop, because you use those in a window or a browser. The collectors for BloodHound are still there.
+
+- **Logged in as root?** Most companies start you off that way. The setup gives you the commands to make a normal user who can log in with the same SSH key.
+- **Size.** 4 GB of memory and 40 GB of disk is enough. With less than about 3 GB of memory, building the tools can run out, so the setup first gives you a command that adds swap.
+- **You can disconnect** while it installs. See how it's going with `hacking-lab status`.
+- **Nothing is opened to the internet.** The setup doesn't start any servers, change your firewall or touch your SSH settings. When you start a listener, you open its port yourself.
+- **Check the rules first.** Many VPS companies don't allow scanning, even when the target gave you permission.
+
 Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
 
 ## Install the tools
 
 You don't have to install all of this by hand. [setup.sh](setup.sh) installs the tools on this list, on Intel, AMD and ARM64, and checks that they start. You add the Burp and browser extensions yourself, along with anything that needs its own public server. The tools in the [AI](#ai) section are only added if you ask for them.
 
-There are two ways to set it up:
+There are three ways to set it up:
 
 - **Fresh lab** - Best for a new VM. You get every tool, plus an Apps menu sorted by category like Kali's, zsh, a wallpaper, a dark theme, scrolling that moves the way a Mac's does, and a Firefox that opens straight to a homepage with the links you'll use most. It also removes apps you don't need in a lab, like the office suite, email, music and games. [See what it looks like](#what-a-fresh-lab-looks-like).
 - **Tools only** - Installs every tool, turns on [Safe Chain](#built-in-protection) in your terminal, and leaves the rest of your system alone. This is the one for WSL.
+- **Server** - Only the tools that work in a terminal, for a [VPS](#on-a-vps) or any machine without a desktop.
 
-You can add any of these packs to either one:
+You can add any of these packs to each one. A server skips the apps that need a window:
 
 - **notes** - [Obsidian](https://obsidian.md) for notes and reports, and [KeePassXC](https://keepassxc.org) for passwords.
 - **code** - [VS Code](https://code.visualstudio.com), for reading source code and writing your own tools.
@@ -108,7 +122,7 @@ You can add any of these packs to either one:
 
 ### With the script (recommended)
 
-This is the easiest way. Open a terminal in your VM or WSL and paste this in:
+This is the easiest way. Open a terminal in your VM, WSL or VPS and paste this in:
 
 ```bash
 sudo apt update; sudo apt install -y git python3
@@ -123,6 +137,7 @@ It asks how to set up the lab, which extra apps you want, and whether you want A
 ```bash
 bash setup.sh --fresh --with all
 bash setup.sh --tools
+bash setup.sh --server
 bash setup.sh --with notes,network
 bash setup.sh --tools --with all
 bash setup.sh --fresh --with all,ai

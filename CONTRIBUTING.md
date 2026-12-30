@@ -45,6 +45,7 @@ Change all of these together, so they match:
 
 - **`README.md`** - the link and one plain sentence on what it does.
 - **`setup.sh`** - the install line, the entry in `menu_entries`, and the step's name in `GROUPS`, which the progress screen uses.
+- **The server setup** - if the tool needs a window or a browser, leave it out when `SERVER` is set, in `setup.sh` and in the progress screen.
 - **`AGENTS.md`** - only if there's something an AI agent needs to know about it.
 
 ### How tools get installed
