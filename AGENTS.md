@@ -1,6 +1,6 @@
 # Set up this hacking lab
 
-You are setting up an Ubuntu VM as a hacking lab, usually from the user's own computer. `setup.sh` installs the tools in `README.md` on Intel, AMD and ARM64. The ones in the AI section are only installed if the user picks them. Your job is to run it, fix what fails, and keep it working.
+You are setting up a VM as a hacking lab, usually from the user's own computer. It can also be WSL on Windows. `setup.sh` installs the tools in `README.md` on Intel, AMD and ARM64, on Ubuntu 24.04 or newer, Debian 13 or newer, and systems built on those, like Linux Mint. It doesn't support Kali or Parrot, because this lab is meant to replace them. The ones in the AI section are only installed if the user picks them. Your job is to run it, fix what fails, and keep it working.
 
 **Ask the three questions in step 1, then don't ask anything else.** Don't ask what the lab is for. After the questions, the user pastes one command and types the VM's password. You do the rest. Only stop for something in this document that says to stop.
 
@@ -12,7 +12,7 @@ Ask all three questions at once, as multiple choice. Use your multiple choice qu
 
 **How should I set it up?** Pick one.
 
-- **Fresh lab** (recommended for a new VM): every tool, plus a menu sorted by category, zsh, a wallpaper, a dark theme, Mac-style scrolling and a Firefox homepage with useful links. It also removes Ubuntu's office, mail, media and game apps.
+- **Fresh lab** (recommended for a new VM): every tool, plus a menu sorted by category, zsh, a wallpaper, a dark theme, Mac-style scrolling and a Firefox homepage with useful links. It also removes the office, mail, media and game apps. It needs the GNOME desktop. In WSL, or with another desktop, the script installs only the tools, so skip this question there and use `--tools`.
 - **Tools only:** every tool, plus Safe Chain, which checks pip and npm installs for malware. Nothing else changes. Their menus, shell, wallpaper, theme and apps stay as they are.
 
 **Do you want the extra software too?** Pick one.
@@ -42,7 +42,9 @@ Their answers become options for `setup.sh`:
 
 ## 2. Run the script
 
-**Work out where you're running.** If you're already inside the Ubuntu VM, ask the user to run `bash setup.sh` with their options in their own terminal, because it needs their password. Without options it asks them the same three questions. Then go to step 3.
+**Work out where you're running.** If you're already inside the VM or WSL, ask the user to run `bash setup.sh` with their options in their own terminal, because it needs their password. Without options it asks them the same three questions. Then go to step 3.
+
+**From Windows, with the lab in WSL,** you don't need SSH. Find its name with `wsl -l -v`, and check that it says version 2. Ask the user to open it and run the script there, then follow along with `wsl -d <name> -- bash -lc 'hacking-lab status'`. They have to leave that window open until it's done, because WSL stops when it closes. If the script says systemd is off, or that it's WSL 1, give the user the commands it prints. Never run `wsl --shutdown` or `wsl --unregister` yourself: the first closes everything they have open in WSL, and the second deletes it.
 
 **From the user's computer, work in the VM over SSH.** Everything gets installed in the VM. On the user's computer, only add an SSH key and one entry in `~/.ssh/config`.
 
@@ -107,13 +109,16 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 
 ## Good to know
 
+- **Differences between systems:** `read_system` in `setup.sh` works out what it's running on. `BASE` is `ubuntu` or `debian`, and decides where packages come from. `DISTRO` is the exact system. For a package with another name somewhere, use `first_of`. For one that some systems don't have, use `if_there`. Debian testing uses Docker's packages for stable Debian.
+- **Unsupported systems:** if the script says a system isn't supported or is too old, stop and tell the user. Don't get around the check.
+- **WSL:** Docker Desktop's own Docker is used if it's shared with that WSL. Listeners can't be reached from other machines without mirrored networking, which is the user's choice to turn on. Never change Windows' settings or its firewall for them.
 - **httpx:** ProjectDiscovery's tool and the Python `httpx` library both install a command called `httpx`. Theirs should be the one that runs.
 - **Where tools come from:** each one is installed the way its makers say to, at its newest version. When a tool's download is also its latest version, `setup.sh` uses that (`release`), because it's fastest. When the published version is far behind the code, it takes the code from the repo instead: `go install` with `@HEAD` for Go tools, `pip_repo` for Python ones, `rust_tool` for heimdall-rs. Those are compiled in the VM, so nuclei and heimdall-rs take the longest.
 - **Wireshark** captures without `sudo`, because the script puts the user in the `wireshark` group. That starts after they log out and back in. Never run Wireshark as root.
-- **John the Ripper** isn't Ubuntu's package, because that one isn't the "jumbo" version, which has the `*2john` tools.
+- **John the Ripper** isn't the system's package, because that one isn't the "jumbo" version, which has the `*2john` tools.
 - **linPEAS, winPEAS, lse, traitor and pspy** run on the target, so they're only downloaded, to `~/tools/peass`, `~/tools/lse`, `~/tools/traitor` and `~/tools/pspy`. lse is the shorter read: `-l1` and `-l2` show more. traitor can exploit what it finds, so use `-c` when the user only wants to look.
 - **hashcat:** a VM usually can't use the graphics card, so it's slow. Suggest installing it on the main computer as well.
-- **ysoserial** runs on Java 8, because some of its payloads don't work on a newer Java. Everything else uses Java 25, so leave that as the default.
+- **ysoserial** runs on Java 8, because some of its payloads don't work on a newer Java. Everything else uses Java 25, so leave that as the default. Debian doesn't have Java 8, so there it's in `~/tools/java8`, only for ysoserial.
 - **Docker** needs `sudo`. The user isn't added to the `docker` group, because that group works like root without a password.
 - **New packages wait two days.** Python, Ruby and npm packages have to be public for two days first, because malware in a package is usually caught by then. Never lower `PIP_UPLOADED_PRIOR_TO` to get a tool installed.
 - **Safe Chain** wraps `pip`, `npm`, `python3` and similar commands in the user's terminal, through one line in `~/.bashrc` and `~/.zshrc`. The script turns it on once, so if the user turns it off, it stays off. If it blocks a package, tell the user. Don't go around it.
@@ -123,7 +128,7 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 - **Nothing runs by default.** Juice Shop, BloodHound CE and MobSF are downloaded but not started, and Docker waits until something uses it. The `juice-shop`, `bloodhound` and `mobsf` commands start them, and `firepwn` serves its page only while it's open. Never set a server or a container to start with the VM.
 - **The Apps menu:** entries call `lab-open` with only the tool's short name. Ubuntu's terminal launcher reads anything that starts with a dash as its own option, so never put a tool's options in a menu entry. Its look is a small GNOME extension in `theme/menu`. On a GNOME version it wasn't made for, it doesn't load and the plain menu shows.
 - **Firefox:** in a fresh lab, `/etc/firefox/policies/policies.json` sets the homepage, skips the welcome screens and turns off Firefox's usage data. The user can still change the homepage in Firefox's settings. To undo all of it, they delete that file with `sudo`.
-- **Removing Ubuntu's extra apps:** some look optional but take the whole desktop with them. Removing Help (`yelp`), for example, also removes GNOME. The script simulates each removal first. Keep that check, and never remove packages by hand without one.
+- **Removing the extra apps:** some look optional but take the whole desktop with them. Removing Help (`yelp`), for example, also removes GNOME. The script simulates each removal first. Keep that check, and never remove packages by hand without one.
 
 ## Updating the lab
 

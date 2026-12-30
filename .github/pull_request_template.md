@@ -5,6 +5,7 @@
 ## How I tested it
 
 - [ ] Ran it in an Ubuntu 26.04 VM
+- Other systems, or WSL:
 - CPU: Intel/AMD or ARM64
 - `bash setup.sh --status` says:
 
