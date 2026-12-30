@@ -18,7 +18,7 @@ If a tool installs fine but has a bug of its own, report it to the people who ma
 
 - **Does something the list doesn't.** One great tool for a job beats five that are nearly the same. Niche tools that do one thing well are welcome.
 - **Is free to use**, without a trial.
-- **Works on Ubuntu 26.04**, on both Intel and ARM64.
+- **Works on Ubuntu 26.04**, on both Intel and ARM64. Debian 13 too, if it can.
 - **Still works today.** Old is fine. Broken isn't.
 
 If you made the tool, that's fine too. Just say so.
@@ -28,7 +28,7 @@ If you made the tool, that's fine too. Just say so.
 Small fixes can go straight to a pull request. For anything bigger, open an issue first so you don't spend time on something that won't fit.
 
 1. Fork the repo and make your change.
-2. Test it in an Ubuntu 26.04 VM. Take a snapshot first, so you can go back.
+2. Test it in an Ubuntu 26.04 VM. Take a snapshot first, so you can go back. If your change is about another system or WSL, test it there as well.
 
    ```bash
    bash -n setup.sh          # catches typos
@@ -45,11 +45,13 @@ Change all of these together, so they match:
 
 - **`README.md`** - the link and one plain sentence on what it does.
 - **`setup.sh`** - the install line, the entry in `menu_entries`, and the step's name in `GROUPS`, which the progress screen uses.
+- **The server setup** - if the tool needs a window or a browser, leave it out when `SERVER` is set, in `setup.sh` and in the progress screen.
 - **`AGENTS.md`** - only if there's something an AI agent needs to know about it.
 
 ### How tools get installed
 
 - **The way their makers say to.** Use their download when it's also the latest version and there's one for Intel and ARM64. If the last release is far behind the code, use their repo.
+- **On every system.** Package names can differ between Ubuntu and Debian. In `setup.sh`, `first_of` picks the first name that exists, and `if_there` leaves out what a system doesn't have.
 - **Always the newest version.** Don't pin version numbers.
 - **Python, Ruby and npm packages wait two days** after they're published. The helpers in `setup.sh` already do this, so please use them.
 

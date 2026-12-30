@@ -1,11 +1,14 @@
 #!/bin/bash
-# Sets up a hacking lab on Ubuntu (Intel/AMD or ARM64). There are two ways to run it:
+# Sets up a hacking lab on Ubuntu, Debian and systems built on them (Intel/AMD or ARM64), in a VM, in WSL or on
+# a server. There are three ways to run it:
 #
 #   bash setup.sh            Asks what you want, then shows the progress. The answers can also be options:
 #
 #   bash setup.sh --fresh    A fresh lab: the tools, a menu sorted by category, zsh, a wallpaper and dark
-#                            theme, and Ubuntu's office, mail, media and game apps removed. Best for a new VM.
+#                            theme, and the office, mail, media and game apps removed. Best for a new VM. It needs
+#                            the GNOME desktop, so WSL and other desktops get only the tools, and servers get --server.
 #   bash setup.sh --tools    Only the tools. Your menus, shell, wallpaper, theme and apps stay as they are.
+#   bash setup.sh --server   Only the tools you use in a terminal, for a VPS or anything else without a desktop.
 #
 # Add software packs to either one with --with, by pack or by name:
 #
@@ -25,7 +28,7 @@
 #   bash setup.sh --status        Show what worked and what failed.
 #   bash setup.sh --user          Only the parts that don't need sudo.
 #   bash setup.sh --look          Set the wallpaper and theme again.
-#   bash setup.sh --ubuntu-look   Go back to Ubuntu's wallpaper and theme.
+#   bash setup.sh --default-look  Go back to your system's own wallpaper and theme.
 #
 # To update later, run: hacking-lab upgrade. It works from any folder, so you don't have to keep this one.
 # Each tool is installed the way its makers say to, and always the newest version, so there are no version numbers
@@ -44,7 +47,7 @@ TOOLS=$HOME/tools
 LISTS=$HOME/wordlists
 CACHE=$STATE/tmp/cache     # what the builds download. It's removed when they're done.
 GH=https://github.com
-MODE=${LAB_MODE:-$(cat "$STATE/mode" 2>/dev/null)}; MODE=${MODE:-fresh}    # fresh or tools
+MODE=${LAB_MODE:-$(cat "$STATE/mode" 2>/dev/null)}; MODE=${MODE:-fresh}    # fresh, tools or server
 PICKS=${LAB_PICKS-$(cat "$STATE/packs" 2>/dev/null)}                       # optional software
 
 want() { case " $PICKS " in *" $1 "*) return 0 ;; esac; [ "$1" = zsh ] && [ "$MODE" = fresh ]; }
@@ -66,11 +69,43 @@ pick() {  # pick NAME,NAME...   adds packs or single tools to what's already pic
   done
 }
 
+[ "$(uname -s)" = Linux ] || { echo "Run this inside a Linux VM, or in WSL on Windows. It can't set up $(uname -s) itself."; exit 1; }
 case $(uname -m) in
   x86_64)        GOARCH=amd64 UARCH=x86_64 RARCH=x86_64  XARCH=x64   BURP=linux ;;
   aarch64|arm64) GOARCH=arm64 UARCH=arm64  RARCH=aarch64 XARCH=arm64 BURP=linuxarm64 ;;
   *) echo "This needs a 64-bit Intel, AMD or ARM CPU. This one is $(uname -m)."; exit 1 ;;
 esac
+
+# What this runs on. BASE is the system its packages come from (ubuntu, debian, or empty if it's neither), and SUITE is
+# the name of that release. Linux Mint has names of its own, so there SUITE is the release it's built on. Kali and Parrot
+# come with their own hacking tools, and this lab is meant to replace them, so they're left out.
+read_system() {
+  local ID= ID_LIKE= NAME=Linux PRETTY_NAME= VERSION_CODENAME= UBUNTU_CODENAME= DEBIAN_CODENAME=
+  . /etc/os-release
+  DISTRO=$ID OS=${NAME%% GNU/Linux*} OS_FULL=${PRETTY_NAME:-$NAME}
+  case " $ID $ID_LIKE " in
+    " kali "*|" parrot "*) BASE= SUITE= ;;
+    *" ubuntu "*) BASE=ubuntu SUITE=${UBUNTU_CODENAME:-$VERSION_CODENAME} ;;
+    *" debian "*) BASE=debian SUITE=${DEBIAN_CODENAME:-$VERSION_CODENAME} ;;
+    *)            BASE= SUITE= ;;
+  esac
+}
+read_system
+WSL=; ! grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease || WSL=1
+# The menu, theme and homepage are made for GNOME. Without it, everything else still works.
+headless() { [ -z "$WSL" ] && ! compgen -G '/usr/share/*sessions/*.desktop' > /dev/null && ! command -v gnome-shell > /dev/null; }     # nothing to log in to with a screen
+has_desktop() { [ -z "$WSL" ] && ! headless && { [ "$DISTRO" = ubuntu ] || command -v gnome-shell > /dev/null; }; }
+
+# A server gets what "tools" gets, without anything that needs a window or a browser: SERVER is 1, and MODE is tools
+GUI_ONLY="obsidian keepassxc vscode freerdp t3code burp-mcp ghidra-mcp"
+server_mode() {
+  local p keep= gone=; MODE=tools SERVER=1
+  for p in $PICKS; do case " $GUI_ONLY " in *" $p "*) gone="$gone $p" ;; *) keep="$keep $p" ;; esac; done
+  PICKS=${keep# }; [ -z "$gone" ] || [ -z "$CHOSEN" ] || echo "Left out, because they need a desktop:$gone"
+}
+mode_name() { if [ -n "$SERVER" ]; then echo server; else echo "$MODE"; fi; }
+MEMORY=$(awk '/^(MemTotal|SwapTotal):/ {s += $2} END {print int(s / 1024)}' /proc/meminfo)      # with swap, in MB
+SERVER=; LOW=; [ "$MEMORY" -ge 5000 ] || LOW=1      # build one thing at a time
 
 say() { printf '\n== %s\n' "$*"; }
 
@@ -114,24 +149,76 @@ PY
 }
 
 check_machine() {
-  . /etc/os-release
-  [ "$ID" = ubuntu ] || { echo "This is for Ubuntu. This machine runs $PRETTY_NAME."; exit 1; }
-  if [ "$(systemd-detect-virt)" = none ] && [ -z "$LAB_NOT_A_VM" ]; then
+  [ -n "$BASE" ] || { echo "This is for Ubuntu, Debian, and systems built on them, like Linux Mint. It doesn't support $OS_FULL."; exit 1; }
+  if [ "$(systemd-detect-virt 2>/dev/null)" = none ] && [ -z "$LAB_NOT_A_VM$SERVER" ]; then
     echo "This doesn't look like a VM. To set it up here anyway: LAB_NOT_A_VM=1 bash setup.sh"; exit 1
   fi
+}
+
+check_ready() {   # what has to be right before a first install, with how to fix it
+  local libc
+  if [ "$(id -u)" = 0 ]; then
+    if [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ]; then echo "Run this as your normal user, without sudo. It asks for your password when it needs it."; exit 1; fi
+    # Most VPS companies only give you root
+    echo "You're logged in as root. The lab belongs in a normal user's own folder, so the tools don't all run as root."
+    echo "Already have a user? Log in as them and run this again. If not, this makes one called \"lab\", and asks you for a password:"
+    echo
+    echo "  apt update; apt install -y sudo adduser git python3; adduser --gecos '' lab && usermod -aG sudo lab"
+    [ ! -s "$HOME/.ssh/authorized_keys" ] || echo "  install -d -m 700 -o lab -g lab /home/lab/.ssh && install -m 600 -o lab -g lab ~/.ssh/authorized_keys /home/lab/.ssh/"
+    echo "  su - lab"
+    echo
+    echo "Then download hacking-lab again as that user, and run it there."
+    [ ! -s "$HOME/.ssh/authorized_keys" ] || echo "The second line lets you log in as lab with the SSH key you use now."
+    exit 1
+  fi
+  # The C library is a version number that means the same on every one of these systems
+  libc=$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)
+  if [ ! -e "$STATE/mode" ] && [ "$(printf '%s\n' 2.39 "$libc" | sort -V | head -1)" != 2.39 ]; then
+    echo "$OS_FULL is too old for some of the tools. This needs Ubuntu 24.04, Debian 13, or something built on those or newer."; exit 1
+  fi
+  if [ ! -d /run/systemd/system ]; then
+    if [ -z "$WSL" ]; then echo "This needs systemd, and it isn't running here."
+    elif ! grep -qi 'wsl2' /proc/sys/kernel/osrelease && grep -q Microsoft /proc/sys/kernel/osrelease; then
+      echo "This is WSL 1, and Docker and the sandbox need WSL 2. In PowerShell, run this, then try again:"
+      echo "  wsl --set-version ${WSL_DISTRO_NAME:-$OS} 2"
+    else
+      echo "This needs systemd, and it's off in this WSL. Turn it on with this:"
+      if grep -qs '^\[boot\]' /etc/wsl.conf; then echo "  sudo nano /etc/wsl.conf      and put systemd=true under [boot]"
+      else echo "  printf '\n[boot]\nsystemd=true\n' | sudo tee -a /etc/wsl.conf"; fi
+      echo "Then run \"wsl --shutdown\" in PowerShell, open $OS again, and run this again."
+    fi
+    exit 1
+  fi
+  if [ "$MEMORY" -lt 2700 ] && [ ! -e "$STATE/mode" ]; then      # nuclei's build runs out at 2 GB, and then the system picks what to stop
+    echo "There's only $MEMORY MB of memory here, and building the tools takes about 3 GB. This adds 3 GB of swap, which is disk space used as extra memory:"
+    echo "  sudo fallocate -l 3G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab"
+    echo "Then run this again."; exit 1
+  fi
+  case $(systemd-detect-virt -c) in lxc*|openvz)
+    echo "This server is a container, not a full VM. Docker and the sandbox may not work, depending on what its host allows." ;;
+  esac
+  if ! command -v sudo > /dev/null; then      # Debian leaves it out when you give root a password
+    no_sudo; exit 1
+  fi
+}
+no_sudo() {
+  echo "This needs sudo, and $USER can't use it yet. Run this and type root's password:"
+  echo "  su - -c 'apt install -y sudo && usermod -aG sudo $USER'"
+  echo "Then restart, and run this again."
 }
 
 # ---------------------------------------------------------------------------
 # Part 1: needs sudo
 # ---------------------------------------------------------------------------
 
-# Apps a hacking lab doesn't need. Which ones are there depends on the choices made when installing Ubuntu.
+# Apps a hacking lab doesn't need. Which ones are there depends on the system, and the choices made when installing it.
 BLOAT="libreoffice* thunderbird* rhythmbox* shotwell* transmission-* evolution deja-dup simple-scan
   cheese gnome-snapshot totem showtime gnome-calendar gnome-contacts gnome-weather gnome-maps gnome-music
   gnome-tour usb-creator-gtk aisleriot gnome-mahjongg gnome-mines gnome-sudoku
   ubuntu-report ubuntu-insights whoopsie apport popularity-contest"
 # Some apps look optional but take the desktop with them, so nothing is removed if one of these would go too.
-KEEP='^(ubuntu-desktop-minimal|ubuntu-session|gnome-shell|gdm3|gnome-control-center|nautilus|ptyxis|gnome-terminal|network-manager|snapd|sudo|openssh-server|xdg-desktop-portal-gnome)$'
+# On Debian, gnome-core holds the desktop together.
+KEEP='^(ubuntu-desktop-minimal|ubuntu-session|gnome-core|gnome-session|gnome-shell|gdm3|gnome-control-center|nautilus|ptyxis|gnome-terminal|network-manager|snapd|sudo|openssh-server|xdg-desktop-portal-gnome)$'
 
 remove_bloat() {
   local p found gone removed=0
@@ -168,6 +255,14 @@ E
   apparmor_parser -r $f && [ -s $f ]
 }
 
+# Ubuntu's own rule for the program behind the "sandbox" command. It's on from 25.04, and only an example in 24.04.
+sandbox_rule() {
+  local f=/etc/apparmor.d/bwrap-userns-restrict
+  [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && [ ! -e $f ] || return 0
+  apt-get -y -q -o DPkg::Lock::Timeout=600 install apparmor-profiles &&
+    install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict $f && sync $f && apparmor_parser -r $f
+}
+
 firefox_home() {   # Firefox opens on the lab's page, with no welcome screens. The homepage can still be changed in its settings.
   local home f=/etc/firefox/policies/policies.json
   home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6); [ -n "$home" ] || return 1
@@ -181,8 +276,25 @@ firefox_home() {   # Firefox opens on the lab's page, with no welcome screens. T
   "UserMessaging": { "SkipOnboarding": true, "WhatsNew": false, "ExtensionRecommendations": false, "FeatureRecommendations": false, "MoreFromMozilla": false }
 } }
 E
+  # Debian's Firefox can have a settings folder of its own
+  if [ -d /etc/firefox-esr ] && [ ! -e /etc/firefox-esr/policies ]; then ln -sfn ../firefox/policies /etc/firefox-esr/policies; fi
   sync $f; [ -s $f ]
 }
+
+# Package names differ a little between systems, and not every system has all of them
+has_pkg()  { [ -n "$(apt-cache madison "$1" 2>/dev/null)" ]; }
+first_of() { local p; for p in "$@"; do if has_pkg "$p"; then echo "$p"; return; fi; done; echo "$1"; }     # none? Then the first one fails, and says so
+if_there() { local p; for p in "$@"; do if has_pkg "$p"; then echo "$p"; else echo "$OS doesn't have $p, so it's left out." >&2; fi; done; }
+apt_update() {   # a new server is often still updating itself, and apt doesn't wait for that here like it does for installs
+  local out _
+  for _ in $(seq 60); do
+    if out=$(LC_ALL=C apt-get -y -q update 2>&1); then echo "$out"; return 0; fi
+    grep -q 'Could not get lock' <<< "$out" || break
+    echo "Waiting for the system's own updates to finish."; sleep 10
+  done
+  echo "$out"; return 1
+}
+docker_desktop() { [ -n "$WSL" ] && [[ $(readlink -f "$(command -v docker)") = /mnt/wsl/* ]]; }     # Windows' Docker, shared with WSL
 
 system_part() {
   [ "$(id -u)" = 0 ] || { echo "Run: sudo bash setup.sh --system"; exit 1; }
@@ -197,8 +309,9 @@ system_part() {
     kvm|qemu|apple)  helper="spice-vdagent qemu-guest-agent" ;;
   esac
 
-  say "Ubuntu packages"
-  [ "$MODE" = tools ] || helper="$helper gnome-shell-extension-apps-menu desktop-file-utils fastfetch"
+  say "System packages"
+  : > $SYS/running/system-packages; apt_update
+  [ "$MODE" = tools ] || helper="$(if_there $helper fastfetch) $(first_of gnome-shell-extension-apps-menu gnome-shell-extensions) desktop-file-utils"
   want zsh         && helper="$helper zsh zsh-autosuggestions zsh-syntax-highlighting"
   want keepassxc   && helper="$helper keepassxc"
   want freerdp     && helper="$helper freerdp3-x11"
@@ -213,44 +326,52 @@ system_part() {
     bind9-dnsutils openvpn pipx python3-venv python3-dev python3-pip build-essential pkg-config
     cmake ninja-build cargo rustc libssl-dev zlib1g-dev libgmp-dev libpcap-dev libbz2-dev libffi-dev
     libkrb5-dev libreadline-dev libyaml-dev libcurl4-openssl-dev libicu-dev libcapstone-dev
-    python3-pyelftools python3-pwntools python3-requests openjdk-25-jdk openjdk-8-jre-headless php-cli ruby ruby-dev nmap wireshark hashcat
+    python3-pyelftools python3-pwntools python3-requests $(first_of openjdk-25-jdk openjdk-21-jdk) $(if_there openjdk-8-jre-headless) php-cli ruby ruby-dev nmap wireshark hashcat
     pocl-opencl-icd krb5-user adb bubblewrap $helper"
+  # A server gets Wireshark's terminal version, and a Java without windows. That's about 250 fewer packages.
+  [ -z "$SERVER" ] || pkgs=$(sed -E 's/ wireshark / tshark /; s/(openjdk-[0-9]+-jdk) /\1-headless /' <<< "$pkgs" | tr '\n' ' ')
   # Wireshark's package asks if its "wireshark" group may capture traffic. Without that, it only works as root.
   # A Wireshark that was already here keeps its own setting.
   local shark=; if ! dpkg-query -W -f '${Status}' wireshark-common 2>/dev/null | grep -q 'ok installed'; then
     shark=1; echo "wireshark-common wireshark-common/install-setuid boolean true" | debconf-set-selections; fi
-  : > $SYS/running/ubuntu-packages; $apt update
+  command -v addgroup > /dev/null || $apt install adduser      # Wireshark's package needs it, but doesn't say so. A small Debian doesn't have it.
   # All at once is fast. If one package is missing, fall back to one at a time.
   if ! $apt -o APT::Status-Fd=5 install $pkgs 5> $SYS/apt; then
-    for p in $pkgs; do $apt install "$p" || failed+=("$p"); done
+    # One that's half installed makes apt complain about all the others too, so look at each one itself
+    for p in $pkgs; do
+      $apt install "$p" || [ "$(dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || failed+=("$p"); done
   fi
   if [ -n "$shark" ] && [ -n "$SUDO_USER" ] && [ "$SUDO_USER" != root ] && getent group wireshark > /dev/null; then
     usermod -aG wireshark "$SUDO_USER"; fi
-  touch $APT_DONE; rm -f $SYS/running/ubuntu-packages; : > $SYS/running/docker
-  if [ ${#failed[@]} = 0 ]; then echo "OK ubuntu-packages" >> $SYS/status
-  else echo "FAILED ubuntu-packages: ${failed[*]}" >> $SYS/status; fi
+  touch $APT_DONE; rm -f $SYS/running/system-packages; : > $SYS/running/docker
+  if [ ${#failed[@]} = 0 ]; then echo "OK system-packages" >> $SYS/status
+  else echo "FAILED system-packages: ${failed[*]}" >> $SYS/status; fi
 
   say "Docker"
   local had; had=$(command -v dockerd)
   (
-    set -e; . /etc/os-release
+    set -e; if docker_desktop; then echo "Docker Desktop on Windows already shares its Docker with this WSL."; exit 0; fi
+    url=https://download.docker.com/linux/$BASE suite=$SUITE
+    # Docker has no packages for Debian testing, but it's close enough to stable Debian to use those.
+    [ "$BASE" = ubuntu ] || curl -fsSL -o /dev/null "$url/dists/$suite/Release" || suite=trixie
     install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    curl -fsSL "$url/gpg" -o /etc/apt/keyrings/docker.asc
     chmod a+r /etc/apt/keyrings/docker.asc
-    printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/docker.asc\n' \
-      "$VERSION_CODENAME" "$(dpkg --print-architecture)" > /etc/apt/sources.list.d/docker.sources
-    $apt update || true     # one broken source, like an install disc that's gone, fails this but not the rest
+    printf 'Types: deb\nURIs: %s\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/docker.asc\n' \
+      "$url" "$suite" "$(dpkg --print-architecture)" > /etc/apt/sources.list.d/docker.sources
+    apt_update || true     # one broken source, like an install disc that's gone, fails this but not the rest
     $apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   )
   if [ $? = 0 ]; then echo "OK docker"; else echo "FAILED docker"; fi >> $SYS/status; rm -f $SYS/running/docker
   # Docker waits until something uses it, instead of starting with the VM. This is only done once, and never
   # to a Docker that was here before a tools-only install.
-  if [ ! -e $SYS/docker-on-demand ] && { [ "$MODE" = fresh ] || [ -z "$had" ]; }; then
+  if ! docker_desktop && [ ! -e $SYS/docker-on-demand ] && { [ "$MODE" = fresh ] || [ -z "$had" ]; }; then
     systemctl enable docker.socket && systemctl disable docker.service containerd.service && touch $SYS/docker-on-demand
   fi
 
-  say "Burp's browser"
-  if burp_browser; then echo "OK burp-browser"; else echo "FAILED burp-browser"; fi >> $SYS/status
+  say "Rules for the sandbox and Burp's browser"
+  if sandbox_rule; then echo "OK sandbox-rule"; else echo "FAILED sandbox-rule"; fi >> $SYS/status
+  [ -n "$SERVER" ] || if burp_browser; then echo "OK burp-browser"; else echo "FAILED burp-browser"; fi >> $SYS/status
 
   if [ "$MODE" = fresh ]; then
     say "Firefox's homepage"
@@ -276,7 +397,7 @@ E
   install -m 755 "$SELF" /usr/local/sbin/hacking-lab-setup
   systemctl reset-failed hacking-lab-big 2>/dev/null
   systemctl is-active -q hacking-lab-big ||
-    systemd-run -q --unit=hacking-lab-big --collect --setenv=LAB_MODE="$MODE" --setenv=LAB_PICKS="$PICKS" /bin/bash /usr/local/sbin/hacking-lab-setup --big
+    systemd-run -q --unit=hacking-lab-big --collect --setenv=LAB_MODE="$(mode_name)" --setenv=LAB_PICKS="$PICKS" /bin/bash /usr/local/sbin/hacking-lab-setup --big
   say "The part that needs your password is done"
 }
 
@@ -322,7 +443,7 @@ big_part() {
     ln -sf /opt/obsidian/obsidian /usr/local/bin/obsidian
     echo "$tag" > /opt/obsidian/.from
   }
-  vscode() {     # Microsoft's package adds its own repository, so Ubuntu keeps it updated
+  vscode() {     # Microsoft's package adds its own repository, so it's updated with everything else
     command -v code && return 0
     local t a=x64; t=$(mktemp -d); [ $GOARCH = arm64 ] && a=arm64
     curl -fsSL "https://update.code.visualstudio.com/latest/linux-deb-$a/stable" -o "$t/code.deb"
@@ -336,13 +457,19 @@ big_part() {
     t=$(mktemp -d); wget -nv --tries=3 -O "$t/t3code.deb" "$url"; [ "$sha" = - ] || echo "$sha  $t/t3code.deb" | sha256sum -c --quiet
     chmod 755 "$t"; apt-get -y -q -o DPkg::Lock::Timeout=600 install "$t/t3code.deb"; rm -rf "$t"
   }
-  step juice-shop juice
+  chromium() {   # Ubuntu only has it as a snap. The others have a normal package.
+    if snap list chromium 2>/dev/null; then return 0; fi
+    if has_pkg chromium; then apt-get -y -q -o DPkg::Lock::Timeout=600 install chromium; return; fi
+    command -v snap > /dev/null || apt-get -y -q -o DPkg::Lock::Timeout=600 install snapd      # small servers leave it out
+    snap install chromium
+  }
+  [ -n "$SERVER" ] || step juice-shop juice
   want t3code   && step t3code t3code
   want obsidian && step obsidian obsidian
   want vscode   && step vscode vscode
-  step chromium snap install chromium      # pphack drives it
-  step bloodhound bloodhound
-  step mobsf docker pull -q opensecurity/mobile-security-framework-mobsf:latest
+  step chromium chromium      # pphack drives it
+  [ -n "$SERVER" ] || step bloodhound bloodhound
+  [ -n "$SERVER" ] || step mobsf docker pull -q opensecurity/mobile-security-framework-mobsf:latest
   step metasploit metasploit
   # Nothing is left running, unless the user has a container open
   if [ -e $SYS/docker-on-demand ] && [ -z "$(docker ps -q)" ]; then systemctl stop docker.service containerd.service; fi
@@ -402,7 +529,7 @@ clone() {                                         # clone URL FOLDER   the newes
 }
 launcher() { rm -f "$BIN/$1"; printf '#!/bin/sh\n%s\n' "$2" > "$BIN/$1"; chmod +x "$BIN/$1"; }
 
-pip_setup() {   # a pip that can leave out new uploads, because Ubuntu's can't. It has to be two days old as well.
+pip_setup() {   # a pip that can leave out new uploads, because the system's can't. It has to be two days old as well.
   local url sha; mkdir -p "$STATE/pip"
   read -r url sha < <(wget -qO- https://pypi.org/pypi/pip/json | python3 -I -c '
 import json, sys
@@ -410,7 +537,12 @@ ok = [f for fs in json.load(sys.stdin)["releases"].values() for f in fs
       if f["packagetype"] == "bdist_wheel" and not f["yanked"] and f["upload_time_iso_8601"] < sys.argv[1]]
 f = max(ok, key=lambda f: f["upload_time_iso_8601"]); print(f["url"], f["digests"]["sha256"])' "$PIP_UPLOADED_PRIOR_TO")
   rm -f "$STATE"/pip/*.whl; wget -nv -P "$STATE/pip" "$url"; echo "$sha  $STATE/pip/${url##*/}" | sha256sum -c --quiet
-  PIP_NO_INDEX=1 PIP_FIND_LINKS="$STATE/pip" pipx upgrade-shared
+  if pipx upgrade-shared --help > /dev/null 2>&1; then PIP_NO_INDEX=1 PIP_FIND_LINKS="$STATE/pip" pipx upgrade-shared
+  else      # Ubuntu 24.04's pipx can't do that, so put it where pipx keeps its own
+    local shared=$HOME/.local/share/pipx/shared
+    [ -x "$shared/bin/python" ] || python3 -m venv "$shared"
+    "$shared/bin/python" -m pip install -q --no-index "$STATE"/pip/pip-*.whl
+  fi
 }
 pip_tool() {                                      # pip_tool NAME   from PyPI
   if [ -d "$HOME/.local/share/pipx/venvs/$1" ]; then pipx upgrade "$1"; else pipx install "$1"; fi
@@ -465,10 +597,10 @@ go_tool() {   # go_tool PATH@VERSION [NAME]   with "go install". Go checks the c
   GOBIN=$CACHE/bin go install "github.com/$1"; mv "$CACHE/bin/$b" "$BIN/$n"
   [ "$(du -sm "$CACHE" | cut -f1)" -lt 4000 ] || rm -rf "${GOMODCACHE:?}" "${GOCACHE:?}"     # the downloads add up to 10 GB
 }
-rust_tool() {                                     # rust_tool OWNER/REPO PACKAGE   from its repo. Ubuntu's Rust is too old, so this gets its own.
+rust_tool() {                                     # rust_tool OWNER/REPO PACKAGE   from its repo. The system's Rust is too old, so this gets its own.
   local v u f=$STATE/tmp/rustup-init; v=$(git ls-remote "$GH/$1" HEAD | cut -f1); [ -n "$v" ]
   if [ "$(cat "$STATE/versions/$2" 2>/dev/null)" = "$v" ]; then return 0; fi
-  export CARGO_HOME=$CACHE/cargo RUSTUP_HOME=$CACHE/rustup CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+  export CARGO_HOME=$CACHE/cargo RUSTUP_HOME=$CACHE/rustup CARGO_BUILD_JOBS=$([ -n "$LOW" ] && echo 1 || echo 3) CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   u=https://static.rust-lang.org/rustup/dist/$RARCH-unknown-linux-gnu/rustup-init; wget -nv -O "$f" "$u"
   [ "$(wget -qO- "$u.sha256" | cut -d' ' -f1)" = "$(sha256sum "$f" | cut -d' ' -f1)" ]; chmod +x "$f"
   "$f" -y -q --profile minimal --no-modify-path
@@ -490,6 +622,11 @@ burp_font() {   # Burp swaps Ubuntu's font for one that looks thin and uneven. T
   local f=$HOME/BurpSuite/user.vmoptions
   grep -qs 'flatlaf.useUbuntuFont' "$f" || echo '-Dflatlaf.useUbuntuFont=true' >> "$f"
 }
+java8() {   # only for ysoserial. Debian doesn't have it, so it gets Eclipse's build, in a folder of its own.
+  if compgen -G '/usr/lib/jvm/java-8-openjdk-*/jre/bin/java' > /dev/null; then echo "The system has it."; return 0; fi
+  local a=$XARCH; [ $GOARCH = amd64 ] || a=aarch64
+  release java8 adoptium/temurin8-binaries "^OpenJDK8U-jre_${a}_linux_hotspot_.*\.tar\.gz$" tree java8
+}
 pwndbg_()    { tree "$1" pwndbg; [ -x "$TOOLS/pwndbg/bin/pwndbg" ]; ln -sf "$TOOLS/pwndbg/bin/pwndbg" "$BIN/"; }
 jadx_()      { tree "$1" jadx; ln -sf "$TOOLS/jadx/bin/jadx" "$TOOLS/jadx/bin/jadx-gui" "$BIN/"; }
 cyberchef_() { tree "$1" cyberchef; ln -sf "$(cd "$TOOLS/cyberchef" && ls CyberChef_v*.html | head -1)" "$TOOLS/cyberchef/CyberChef.html"; }
@@ -499,7 +636,7 @@ ghidra_native() {   # the release only has Intel files, so ARM64 builds its own
   [ -d "$TOOLS/ghidra/Ghidra/Features/Decompiler/os/linux_arm_64" ] && return 0
   cd "$TOOLS/ghidra/support/gradle"; sh ./gradlew --no-daemon buildNatives
 }
-john() {   # Ubuntu's package isn't the jumbo version, which has the *2john tools
+john() {   # the system's package isn't the jumbo version, which has the *2john tools
   clone $GH/openwall/john "$TOOLS/john"; cd "$TOOLS/john/src"
   local v; v=$(git rev-parse HEAD); [ "$(cat "$STATE/versions/john" 2>/dev/null)" = "$v" ] && return 0
   ./configure; make -s clean; make -sj"$(nproc)"
@@ -522,7 +659,7 @@ firepwn() {   # a web page that has to be built first. Node is only here for tha
   launcher firepwn "echo 'Open http://localhost:3001. Press Ctrl+C to stop it.'; exec python3 -I -m http.server 3001 --bind 127.0.0.1 -d '$d' > /dev/null 2>&1"
   echo "$v" > "$STATE/versions/firepwn"
 }
-node_() {   # Ubuntu's Node is too old for promptfoo, so this gets the official one, in a folder of its own
+node_() {   # the system's Node is too old for promptfoo, so this gets the official one, in a folder of its own
   local d=$HOME/.local/node sha file t; t=$(mktemp -d "$STATE/tmp/node.XXXX")
   read -r sha file < <(wget -qO- https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt | grep "linux-$XARCH\.tar\.xz$"); [ -n "$file" ]
   if [ "$(cat "$STATE/versions/node" 2>/dev/null)" != "$file" ]; then
@@ -628,8 +765,9 @@ E
     [ ! -e "$rc" ] || grep -q '# hacking-lab' "$rc" || printf '\n# hacking-lab\n%s\n' "$line" >> "$rc"
   done
   # Some of its payloads can't be built on a newer Java, so this one tool uses Java 8
-  launcher ysoserial 'for j in /usr/lib/jvm/java-8-openjdk-*/jre/bin/java; do [ -x "$j" ] && exec "$j" -jar "$HOME/tools/ysoserial/ysoserial-all.jar" "$@"; done
-echo "ysoserial needs Java 8: sudo apt install openjdk-8-jre-headless" >&2; exit 127'
+  launcher ysoserial 'for j in /usr/lib/jvm/java-8-openjdk-*/jre/bin/java "$HOME/tools/java8/bin/java"; do [ -x "$j" ] && exec "$j" -jar "$HOME/tools/ysoserial/ysoserial-all.jar" "$@"; done
+echo "ysoserial needs Java 8, and it is not installed. To try again: hacking-lab upgrade" >&2; exit 127'
+  [ -z "$SERVER" ] || return 0      # these three are for a browser
   launcher juice-shop "echo 'Open http://127.0.0.1:3000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm --init --name juice-shop -p 127.0.0.1:3000:3000 bkimminich/juice-shop:latest"
   launcher bloodhound "c='sudo docker compose -f /opt/bloodhound/docker-compose.yml'
 if [ \"\$1\" = stop ]; then exec \$c stop; fi
@@ -637,19 +775,24 @@ if [ \"\$1\" = stop ]; then exec \$c stop; fi
   launcher mobsf "echo 'Open http://127.0.0.1:8000 once it has started. Press Ctrl+C to stop it.'; exec sudo docker run -it --rm -p 127.0.0.1:8000:8000 opensecurity/mobile-security-framework-mobsf:latest"
 }
 
+wait_apt() { if [ -n "$LAB_WAIT_APT" ]; then until [ -e $APT_DONE ]; do sleep 2; done; fi; }
 user_part() {
   [ "$(id -u)" != 0 ] || { echo "Run this part without sudo."; exit 1; }
   mkdir -p "$STATE"/{api,logs,running,tmp,versions} "$BIN" "$TOOLS" "$LISTS" "$HOME/go/bin"
   exec 9> "$STATE/lock"; flock -n 9 || { echo "The setup is already running."; exit 1; }
   rm -rf "$STATE"/tmp/* "$STATE"/running/*; : > "$STATE/status"; echo "START $(date '+%F %T')" >> "$STATE/status"
+  # WSL adds Windows' own programs to PATH, and a Windows npm or Python can't build anything here
+  [ -z "$WSL" ] || PATH=$(tr : '\n' <<< "$PATH" | grep -v '^/mnt/' | paste -sd:)
   export PATH="$BIN:$HOME/.local/go/bin:$HOME/go/bin:$PATH"
+  # Ubuntu's desktop has what the first downloads need. WSL and small installs don't, so they wait for the packages.
+  local t; for t in wget python3 unzip xz jq; do command -v $t > /dev/null || { wait_apt; break; }; done
   run own-copy own_copy
   run shell-path shell_path
   run sandbox sandbox_command
   [ "$MODE" = tools ] || { run look look set; run homepage home_page; run fastfetch fastfetch_logo set; }
 
   # Their makers' own downloads, when that's also the latest version. It's much faster than building them here.
-  # pspy and traitor run on other machines, so they come ready for each kind. These don't need the Ubuntu packages, so they start right away.
+  # pspy and traitor run on other machines, so they come ready for each kind. These don't need the system's packages, so they start right away.
   ( POOL=8
     bg trufflehog   release trufflehog trufflesecurity/trufflehog "_linux_$GOARCH\.tar\.gz$" bins trufflehog
     bg sliver       release sliver BishopFox/sliver "^sliver-server_linux-$GOARCH$" raw "$BIN/sliver-server"
@@ -663,10 +806,10 @@ user_part() {
     for t in proxy agent; do bg ligolo-$t release ligolo-$t nicocha30/ligolo-ng "^ligolo-ng_${t}_[0-9.]+_linux_$GOARCH\.tar\.gz$" bins $t:ligolo-$t; done
     bg safe-chain   safe_chain
     bg titus        titus
-    bg cyberchef    release cyberchef gchq/CyberChef "\.zip$" cyberchef_
+    [ -n "$SERVER" ] || bg cyberchef release cyberchef gchq/CyberChef "\.zip$" cyberchef_
     bg ysoserial    release ysoserial frohoff/ysoserial "^ysoserial-all\.jar$" raw "$TOOLS/ysoserial/ysoserial-all.jar"
     bg jadx         release jadx skylot/jadx "^jadx-[0-9.]+\.zip$" jadx_
-    bg ghidra       release ghidra NationalSecurityAgency/ghidra "^ghidra_.*\.zip$" ghidra_
+    [ -n "$SERVER" ] || bg ghidra release ghidra NationalSecurityAgency/ghidra "^ghidra_.*\.zip$" ghidra_
     bg pwndbg       release pwndbg pwndbg/pwndbg "^pwndbg_[0-9.]+_$UARCH-portable" pwndbg_
     for f in linpeas.sh winPEASany.exe winPEASx64.exe winPEASx86.exe winPEAS.bat; do
       bg "peass-$f" release "peass-$f" peass-ng/PEASS-ng "^${f/./\\.}$" raw "$TOOLS/peass/$f"; done
@@ -675,7 +818,7 @@ user_part() {
     for f in traitor-amd64 traitor-386; do
       bg $f release $f liamg/traitor "^$f$" raw "$TOOLS/traitor/$f"; done
     bg go        go_
-    bg burp      burp
+    [ -n "$SERVER" ] || bg burp burp
     # The AI tools, only the ones that were picked
     want fourfold && bg fourfold fourfold
     want cloudflare-audit && bg cloudflare-audit clone $GH/cloudflare/security-audit-skill "$TOOLS/security-audit-skill"
@@ -683,7 +826,7 @@ user_part() {
     wait ) &
   local downloads=$!
 
-  if [ -n "$LAB_WAIT_APT" ]; then until [ -e $APT_DONE ]; do sleep 2; done; fi
+  wait_apt
 
   # Python tools, each in its own space
   ( export POOL=4
@@ -722,19 +865,22 @@ E
     bg frida-scripts clone $GH/httptoolkit/frida-interception-and-unpinning "$TOOLS/frida-interception-and-unpinning"
     want ghidra-mcp && bg ghidra-mcp ghidra_mcp
     bg evil-winrm    gem_tool evil-winrm
+    bg java8         java8
     wait; run wpscan gem_tool wpscan
     wait ) &
 
   # Tools whose download is behind their code, or doesn't fit every VM, so they're built here. Two lanes, one at a time in each, so a
   # small VM doesn't run out of memory.
   wait_for() { until grep -qE "^(OK|FAILED) $1 " "$STATE/status"; do sleep 1; done; }
-  mkdir -p "$CACHE/tmp"                                     # Ubuntu's /tmp is in memory, and too small for the big ones
+  mkdir -p "$CACHE/tmp"                                     # /tmp is in memory, and too small for the big ones
   ( export TMPDIR=$CACHE/tmp
     run heimdall rust_tool Jon-Becker/heimdall-rs heimdall-cli
-    run john john; run firepwn firepwn; wait_for ghidra; run ghidra-native ghidra_native ) &
+    run john john
+    if [ -z "$SERVER" ]; then run firepwn firepwn; wait_for ghidra; run ghidra-native ghidra_native; fi ) &
   local others=$!
+  [ -z "$LOW" ] || wait $others        # with little memory, one lane at a time
   ( export TMPDIR=$CACHE/tmp; wait_for go
-    export GOGC=50 GOFLAGS='-p=3 -modcacherw' GOMODCACHE=$CACHE/gomod GOCACHE=$CACHE/go
+    export GOGC=50 GOFLAGS="-p=$([ -n "$LOW" ] && echo 1 || echo 3) -modcacherw" GOMODCACHE=$CACHE/gomod GOCACHE=$CACHE/go
     while read -r name path; do run "$name" go_tool "$path"; done <<'E'
 jsluice BishopFox/jsluice/cmd/jsluice@latest
 snowpick BishopFox/snowpick@latest
@@ -918,7 +1064,8 @@ lab() {          # the hacking-lab command
       get_repo 2>/dev/null || { echo "It didn't download properly, so nothing changed. Check your internet connection and try again."; exit 1; }
       LAB_NOT_A_VM=1 exec bash "$REPO/setup.sh" "$@" ;;      # they said yes to this computer the first time
     status)           exec bash "$SELF" --status ;;
-    look|ubuntu-look) exec bash "$SELF" --$cmd ;;
+    look)             exec bash "$SELF" --look ;;
+    default-look|ubuntu-look) exec bash "$SELF" --default-look ;;      # ubuntu-look is its old name
     info)  cat "$LAB" 2>/dev/null || { echo "The setup hasn't finished yet. See how far it is with: hacking-lab status"; exit 1; } ;;
     guide) # for the user's AI agent: what to do, what each add-on is, and what was picked
       echo "Help the user with their AI add-ons. LAB.md and the AI section of README.md are included below."; echo
@@ -936,7 +1083,7 @@ hacking-lab add ai        Add a pack, an app or a tool
 hacking-lab info          What's installed, and how to use it
 hacking-lab status        What worked and what failed
 hacking-lab look          Set the wallpaper and theme again
-hacking-lab ubuntu-look   Go back to Ubuntu's wallpaper and theme
+hacking-lab default-look  Go back to your system's own wallpaper and theme
 hacking-lab guide         Instructions for your AI agent, to connect your AI add-ons
 E
 }
@@ -968,7 +1115,7 @@ E
   local table; table=$(mktemp); menu_entries > "$table"
   export PATH="$BIN:$HOME/go/bin:$PATH" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}"
   theme_files || echo "Couldn't get the theme's icons, so the menu uses plain ones."
-  python3 -I - "$table" "$THEME/theme/icons" <<'PY'
+  python3 -I - "$table" "$THEME/theme/icons" "$DISTRO" <<'PY'
 import ast, glob, os, re, shutil, subprocess, sys, zipfile
 home = os.path.expanduser("~")
 share = home + "/.local/share"
@@ -980,24 +1127,25 @@ for f in glob.glob(apps + "/lab-*.desktop") + glob.glob(dirs + "/lab-*.directory
     if os.path.exists(f):
         os.remove(f)
 
-# One icon per category, from theme/icons
+# One icon per category, from theme/icons. The last one is for the apps that were already here.
+rest = "Ubuntu Apps" if sys.argv[3] == "ubuntu" else "Other Apps"
 order = ["Recon", "Web", "Code and APIs", "Exploitation", "Passwords and Wordlists", "Internal Networks", "Cloud",
-         "Reversing and Mobile", "Smart Contracts", "AI", "Utilities", "Everyday Apps", "Ubuntu Apps"]
+         "Reversing and Mobile", "Smart Contracts", "AI", "Utilities", "Everyday Apps", rest]
 slugify = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 icon_of = {}
 for cat in order:
-    icon_of[cat], drawn = f"{icons}/{slugify(cat)}.svg", f"{sys.argv[2]}/{slugify(cat)}.svg"
+    icon_of[cat], drawn = f"{icons}/{slugify(cat)}.svg", f"{sys.argv[2]}/{slugify('Ubuntu Apps' if cat == rest else cat)}.svg"
     if os.path.exists(drawn):
         shutil.copyfile(drawn, icon_of[cat])
     elif not os.path.exists(icon_of[cat]):
-        icon_of[cat] = "utilities-terminal"      # Ubuntu's own icon, so the menu still works
+        icon_of[cat] = "utilities-terminal"      # the system's own icon, so the menu still works
 
 # Programs with their own window: the name their window goes by, so the dock knows which app it is,
 # and the icon inside their own files
 windows = {"Burp Suite": ("install4j-burp-StartBurp", "", ""),
            "Ghidra": ("ghidra-Ghidra", "/tools/ghidra/Ghidra/Framework/Gui/lib/Gui.jar", "images/GhidraIcon256.png"),
            "jadx": ("jadx-gui-JadxGUI", "/tools/jadx/lib/jadx-*-all.jar", "logos/jadx-logo.svg"),
-           "Wireshark": ("org.wireshark.Wireshark", "", "org.wireshark.Wireshark")}      # its icon comes with Ubuntu's package
+           "Wireshark": ("org.wireshark.Wireshark", "", "org.wireshark.Wireshark")}      # its icon comes with its package
 def own_icon(name, fallback):
     _, jar, inside = windows.get(name, ("", "", ""))
     if inside and not jar:
@@ -1046,9 +1194,9 @@ for line in open(sys.argv[1]):
     folders.setdefault(cat, []).append(f"lab-{slug}.desktop")
 open(data + "/menu.tsv", "w").write("\n".join(table) + "\n")
 
-# The menu in the top bar: the lab's categories in order, then the apps it adds, then everything else under "Ubuntu Apps"
+# The menu in the top bar: the lab's categories in order, then the apps it adds, then everything else under "Ubuntu Apps" or "Other Apps"
 everyday = ["obsidian.desktop", "org.keepassxc.KeePassXC.desktop", "com.microsoft.VSCode.desktop", "code.desktop",
-            "code_code.desktop", "chromium_chromium.desktop"]
+            "code_code.desktop", "chromium_chromium.desktop", "chromium.desktop"]
 ai_apps = ["t3code.desktop"]      # it has its own window and icon, so its own entry goes in the AI category
 if os.path.exists("/usr/share/applications/t3code.desktop"):
     folders.setdefault("AI", [])
@@ -1057,14 +1205,14 @@ if any(os.path.exists(f"{d}/{f}") for f in everyday for d in
        ("/usr/share/applications", "/usr/local/share/applications", "/var/lib/snapd/desktop/applications", apps)):
     folders["Everyday Apps"] = []
 names = lambda files: "".join(f"<Filename>{f}</Filename>" for f in files)
-cats = [c for c in order if c in folders] + ["Ubuntu Apps"]
+cats = [c for c in order if c in folders] + [rest]
 xml = ['<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"',
        ' "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">', "<!-- Made by hacking-lab -->",
        "<Menu>", "  <Name>Applications</Name>", "  <DefaultAppDirs/>", "  <DefaultDirectoryDirs/>"]
 for cat in cats:
     with open(f"{dirs}/lab-{slugify(cat)}.directory", "w") as f:
         f.write(f"[Desktop Entry]\nType=Directory\nName={cat}\nIcon={icon_of[cat]}\n")
-    rule = (f"<Include><All/></Include><Exclude><Category>X-HackingLab</Category>{names(everyday + ai_apps + twice)}</Exclude>" if cat == "Ubuntu Apps"
+    rule = (f"<Include><All/></Include><Exclude><Category>X-HackingLab</Category>{names(everyday + ai_apps + twice)}</Exclude>" if cat == rest
             else f"<Include>{names(everyday)}</Include>" if cat == "Everyday Apps"
             else f"<Include><Category>X-HackingLab-{slugify(cat)}</Category>{names(ai_apps) if cat == 'AI' else ''}</Include>")
     xml.append(f"  <Menu><Name>{cat}</Name><Directory>lab-{slugify(cat)}.directory</Directory>{rule}</Menu>")
@@ -1126,7 +1274,7 @@ org.gnome.shell.extensions.dash-to-dock show-trash false
 org.gnome.shell.extensions.dash-to-dock show-mounts false
 org.gnome.shell.extensions.dash-to-dock show-show-apps-button false
 org.gnome.shell.extensions.ding show-home false
-org.gnome.shell favorite-apps ['$TERM_APP', 'firefox_firefox.desktop', 'lab-burp-suite.desktop', 'org.gnome.Nautilus.desktop']
+org.gnome.shell favorite-apps ['$TERM_APP', '$FIREFOX_APP', 'lab-burp-suite.desktop', 'org.gnome.Nautilus.desktop']
 E
 }
 
@@ -1150,7 +1298,14 @@ look() {  # look [set|force|reset]   "set" only does it once, so an update never
   command -v gsettings > /dev/null || return 0
   [ "$1" != set ] || [ ! -e "$STATE/look-done" ] || { echo "Already set once, so left alone."; return 0; }
   PIC=$HOME/.local/share/backgrounds/dot-field.jpg TERM_APP=org.gnome.Ptyxis.desktop
-  command -v ptyxis > /dev/null || TERM_APP=org.gnome.Terminal.desktop
+  if ! command -v ptyxis > /dev/null; then
+    TERM_APP=org.gnome.Terminal.desktop
+    command -v gnome-terminal > /dev/null || ! command -v kgx > /dev/null || TERM_APP=org.gnome.Console.desktop
+  fi
+  FIREFOX_APP=firefox_firefox.desktop     # Ubuntu's snap. The others have a normal package.
+  if [ ! -e /var/lib/snapd/desktop/applications/$FIREFOX_APP ]; then
+    for icon in firefox firefox-esr; do [ ! -e /usr/share/applications/$icon.desktop ] || FIREFOX_APP=$icon.desktop; done
+  fi
   local schema key value id pals term icon
   if [ "$1" != reset ]; then
     theme_files || { echo "Couldn't download the theme."; return 1; }
@@ -1158,11 +1313,13 @@ look() {  # look [set|force|reset]   "set" only does it once, so an update never
     menu_look
   fi
   while read -r schema key value; do
-    gsettings writable "$schema" "$key" > /dev/null 2>&1 || continue    # older Ubuntus don't have all of these
+    gsettings writable "$schema" "$key" > /dev/null 2>&1 || continue    # other versions of GNOME don't have all of these
+    # Only Ubuntu comes with the purple theme. Without it, dark mode still works.
+    case $value in *Yaru*) [ "$1" = reset ] || [ "$DISTRO" = ubuntu ] || [ -d /usr/share/themes/Yaru-purple-dark ] || continue ;; esac
     if [ "$1" = reset ]; then gsettings reset "$schema" "$key"; else gsettings set "$schema" "$key" "$value"; fi
   done < <(look_settings)
 
-  # The terminal's icon: a copy of Ubuntu's entry for it, in the user's own folder, with ours in it
+  # The terminal's icon: a copy of the system's entry for it, in the user's own folder, with ours in it
   term=$HOME/.local/share/applications/$TERM_APP icon=$HOME/.local/share/hacking-lab/icons/terminal.svg
   if [ ! -e "$term" ] || grep -q '^X-HackingLab=' "$term"; then
     rm -f "$term"
@@ -1193,7 +1350,7 @@ PY
     if [ "$1" = reset ]; then gsettings reset "org.gnome.Ptyxis.Profile:/org/gnome/Ptyxis/Profiles/$id/" palette
     else gsettings set "org.gnome.Ptyxis.Profile:/org/gnome/Ptyxis/Profiles/$id/" palette hacking-lab; fi
   fi
-  if [ "$1" = reset ]; then rm -f "$STATE/look-done"; echo "Back to Ubuntu's look."; else touch "$STATE/look-done"; echo "Look set."; fi
+  if [ "$1" = reset ]; then rm -f "$STATE/look-done"; echo "Back to $OS's own look."; else touch "$STATE/look-done"; echo "Look set."; fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1231,6 +1388,10 @@ esac
 command -v bwrap > /dev/null || { echo "sandbox needs bubblewrap: sudo apt install bubblewrap" >&2; exit 127; }
 here=$(pwd -P); home=$(cd ~ && pwd -P)
 case $here:$home/ in /:*|"$here:$here"/*) echo "Go into the folder with the code first. In $here it would see all your files." >&2; exit 2 ;; esac
+# In WSL, your Windows files are in /mnt/c
+if grep -qi microsoft /proc/sys/kernel/osrelease && [[ ${here,,} =~ ^/mnt(/[a-z](/users(/[^/]+)?)?)?$ ]]; then
+  echo "Go into the folder with the code first. In $here it would see your Windows files." >&2; exit 2
+fi
 case $here/ in
   "$home"/.*|/etc/*|/usr/*|/var/*|/run/*|/proc/*|/sys/*|/dev/*|/boot/*|/root/*)
     echo "Move the code to a folder of its own first, like ~/Downloads/some-exploit." >&2; exit 2 ;;
@@ -1244,7 +1405,7 @@ a+=(--bind "$here" "$here" --chdir "$here" --unshare-all --hostname sandbox --di
     --setenv TERM "${TERM:-xterm}" --setenv LANG "${LANG:-C.UTF-8}" --setenv PS1 '(sandbox) \w \$ ')
 if [ -n "$net" ]; then
   a+=(--share-net); dns=$(readlink -f /etc/resolv.conf)
-  case $dns in /run/*) a+=(--ro-bind "$dns" "$dns") ;; esac
+  case $dns in /run/*|/mnt/wsl/*) a+=(--ro-bind "$dns" "$dns") ;; esac
 fi
 # Where a program could type into your terminal after it ends, give it a session of its own
 [ "$(cat /proc/sys/dev/tty/legacy_tiocsti 2>/dev/null)" = 0 ] || a+=(--new-session)
@@ -1264,7 +1425,7 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
       "run msfconsole") action="msfconsole --version" ;;
       "run pwndbg") action="pwndbg --version" ;;
       "run sliver-server") action="sliver-server --help" ;;
-      "app wireshark") action="wireshark --version" ;;
+      "app wireshark") action="wireshark --version"; [ -z "$SERVER" ] || { name=tshark action="tshark --version"; } ;;
       *) continue ;;
     esac
     while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
@@ -1290,9 +1451,9 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
   if [ "$out" = $'tools\ndone' ]; then echo "OK check: sandbox hides your files" >> "$STATE/status"
   else echo "FAILED check: sandbox doesn't hide your files" >> "$STATE/status"; printf '== sandbox\n%s\n' "$out" >> "$STATE/logs/check.log"; fi
   # that fastfetch can read our design
-  if [ "$MODE" = fresh ] && [ -e "$HOME/.local/share/hacking-lab/flask.txt" ]; then
+  if [ "$MODE" = fresh ] && [ -e "$HOME/.local/share/hacking-lab/flask.txt" ] && command -v fastfetch > /dev/null; then
     out=$(timeout 60 fastfetch < /dev/null 2>&1)
-    if grep -q 'OS.*Ubuntu' <<< "$out" && grep -q '█' <<< "$out"; then echo "OK check: fastfetch" >> "$STATE/status"
+    if grep -q "OS.*${OS%% *}" <<< "$out" && grep -q '█' <<< "$out"; then echo "OK check: fastfetch" >> "$STATE/status"
     else echo "FAILED check: fastfetch doesn't show the logo" >> "$STATE/status"; printf '== fastfetch\n%s\n' "$out" >> "$STATE/logs/check.log"; fi
   fi
   # and that a menu entry really gets a terminal to run lab-open
@@ -1308,7 +1469,7 @@ show_status() {
   grep '^FAILED ' <<< "$all"
   if grep -q '^ALL-DONE' <<< "$all"; then echo "Finished."; else echo "Still running."; fi
 }
-login_note() {   # Ubuntu only loads a new top bar menu at login, so say it on the VM's own screen
+login_note() {   # GNOME only loads a new top bar menu at login, so say it on the VM's own screen
   local id=apps-menu@gnome-shell-extensions.gcampax.github.com
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
@@ -1342,15 +1503,24 @@ write_report() {   # "hacking-lab info" shows it
   { echo "# My hacking lab"; echo; echo "Last set up or updated: $(date '+%F %H:%M')"; echo
     echo "- Commands: \`~/.local/bin\` and \`~/go/bin\`. Tools: \`~/tools\`. Wordlists: \`~/wordlists\`."
     echo "- Update everything: \`hacking-lab upgrade\`. Add something: \`hacking-lab add\` and its name."
-    echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\`, \`mobsf\` or \`firepwn\`. Stop BloodHound with \`bloodhound stop\`, and the others with Ctrl+C."
-    echo "- Wireshark can see your network once you've logged out and back in."
+    [ -n "$SERVER" ] || echo "- Nothing runs until you start it: \`juice-shop\`, \`bloodhound\`, \`mobsf\` or \`firepwn\`. Stop BloodHound with \`bloodhound stop\`, and the others with Ctrl+C."
+    if [ -n "$WSL" ]; then
+      echo "- Wireshark can see WSL's network after a restart: close this, then run \`wsl --shutdown\` in PowerShell. It can't see Windows' own network."
+      echo "- Burp, Ghidra and Wireshark open in their own windows. Start them from here: \`~/BurpSuite/BurpSuite\`, \`ghidra\` or \`wireshark\`."
+      echo "- Other machines can't connect to a listener in WSL unless you turn on mirrored networking in WSL's settings on Windows, and allow it in Windows' firewall."
+    elif [ -n "$SERVER" ]; then
+      echo "- This is a server setup, so there's nothing that needs a window: no Burp Suite, Ghidra, CyberChef, firepwn, BloodHound, MobSF or Juice Shop. To add them: \`bash ~/.hacking-lab/repo/setup.sh --tools\`."
+      echo "- Nothing was opened to the internet, and your firewall is the way you left it. If you don't have one, anyone can reach a listener like ligolo-proxy or Sliver as soon as you start it."
+      echo "- Keep a scan running when you disconnect: start it inside \`tmux\`, and get back to it with \`tmux attach\`."
+      echo "- \`tshark\` is Wireshark for the terminal. It can see the network once you've logged out and back in."
+    else echo "- Wireshark can see your network once you've logged out and back in."; fi
     echo "- Running an exploit you downloaded? Go into its folder and put \`sandbox\` in front of the command. See \`sandbox --help\`."
     [ ! -e "$STATE/safe-chain-on" ] || echo "- Safe Chain checks what you install with pip and npm for malware. Turn it off with \`safe-chain teardown\`, and back on with \`safe-chain setup\`."
     if [ "$MODE" = fresh ]; then
       echo "- Remove the menu: delete \`~/.local/share/applications/lab-*\` and \`~/.config/menus/gnome-applications.menu\`."
       echo "- Firefox opens on \`~/tools/home.html\`. To pick another page: Firefox's Settings, then Home."
       echo "- Get Firefox's own first-run screens and settings back: \`sudo rm /etc/firefox/policies/policies.json\`."
-      echo "- Go back to Ubuntu's wallpaper, theme, menu style, fastfetch logo and scrolling: \`hacking-lab ubuntu-look\`."
+      echo "- Go back to $OS's own wallpaper, theme, menu style, fastfetch logo and scrolling: \`hacking-lab default-look\`."
     fi
     if want zsh; then
       echo "- Your terminal uses zsh. To go back to bash: \`chsh -s /bin/bash\`, then log out and back in."
@@ -1376,6 +1546,8 @@ import math, os, re, select, shutil, signal, sys, termios, time, tty
 
 STATE, SYS = os.environ["STATE"], os.environ["SYS"]
 FRESH, PICKS = os.environ.get("MODE") != "tools", os.environ.get("PICKS", "").split()
+DESKTOP, WSL, SERVER = os.environ.get("DESKTOP") != "no", bool(os.environ.get("WSL")), bool(os.environ.get("SERVER"))     # without a desktop, there's no choice to make
+NO_WINDOWS = "obsidian keepassxc vscode freerdp t3code burp-mcp ghidra-mcp".split() if SERVER else []
 TRUE = os.environ.get("COLORTERM") in ("truecolor", "24bit") or "VTE_VERSION" in os.environ
 STOPS = [(38, 139, 255), (124, 84, 255), (226, 70, 200), (255, 122, 70)]    # the wallpaper: blue, violet, pink, orange
 WHITE, SOFT, FAINT, TRACK, GOOD, BAD = (240, 240, 245), (178, 178, 192), (134, 134, 152), (70, 70, 86), (64, 206, 160), (255, 92, 92)
@@ -1384,12 +1556,12 @@ SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 # Every step, by what it's for. A number is about how many seconds it takes, when that's a lot, so the bar moves evenly.
 GROUPS = [
-    ("Ubuntu", "ubuntu-packages:120 docker:30 burp-browser own-copy shell-path pip go:8"),
+    ("System", "system-packages:120 docker:30 sandbox-rule burp-browser own-copy shell-path pip go:8"),
     ("Your desktop", "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat:15 zsh"),
     ("Protection", "sandbox safe-chain:20 safe-chain-on"),
     ("Recon", "subfinder:35 httpx:4 katana:4 interactsh:15 nuclei:110 nuclei-templates:9 hakoriginfinder surf:20 chromium:20"),
     ("Web and APIs", "burp:50 ffuf dirsearch:9 sqlmap ssrfmap:7 badsecrets:18 recollapse reset-tolkien:15 malicious-pdf phpggc ysoserial:20 "
-     "pphack h2spacex:7 schemathesis:9 clairvoyance sj vespasian:18 hadrian:8 aura-inspector firepwn:17 wpscan:27 juice-shop:20"),
+     "pphack h2spacex:7 schemathesis:9 clairvoyance sj java8 vespasian:18 hadrian:8 aura-inspector firepwn:17 wpscan:27 juice-shop:20"),
     ("Code and secrets", "trufflehog:8 git-dumper:8 gato-x:10 supplyshark:8 jsluice:12 titus:3 semgrep:20 semgrep-rules sourcemapper subjack"),
     ("Office networks", "impacket:14 netexec:57 certipy:16 adidnsdump coercer:14 manspider:20 krbrelayx:9 sccmhunter:29 responder:7 "
      "bloodhound:60 evil-winrm:30 snowpick ligolo-proxy ligolo-agent sliver:30"),
@@ -1407,6 +1579,7 @@ for title, names in GROUPS:
     for n in names.split():
         n, _, w = n.partition(":")
         if not FRESH and n in "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat".split(): continue
+        if SERVER and n in "burp-browser burp ghidra ghidra-native cyberchef firepwn juice-shop bloodhound mobsf".split(): continue
         if n in PICKED and not set(PICKED[n].split()) & set(PICKS) or n == "zsh" and not FRESH and n not in PICKS: continue
         STEPS[n], TITLE[n] = int(w or 2), title
 
@@ -1488,8 +1661,10 @@ AI = [("t3code", "T3 Code", "An app for AI agents, like Claude Code and Codex"),
       ("trailofbits", "Trail of Bits", "Security review skills for Claude Code and Codex"), ("cloudflare-audit", "Cloudflare", "A skill that turns your agent into a code auditor"),
       ("fourfold", "fourfold", "Checks code against one rule you set, with Claude Code"), ("promptfoo", "promptfoo", "Tests chatbots and agents for prompt injection")]
 
+APPS, AI = [[a for a in l if a[0] not in NO_WINDOWS] for l in (APPS, AI)]
+
 def ask():
-    page, at, t0, mode, picked, came = "mode", 0, time.time(), "fresh", {"apps": set(), "ai": set()}, "apps"
+    page, at, t0, mode, picked, came = "mode" if DESKTOP else "apps", 0, time.time(), "fresh" if DESKTOP else "tools", {"apps": set(), "ai": set()}, "apps"
     with Screen() as s:
         while True:
             w, h = s.size(); t = time.time() - t0; W = frame(w); apps = [a for a in APPS if mode == "tools" or a[0] != "zsh"]
@@ -1497,15 +1672,16 @@ def ask():
             if page == "mode":
                 q, note = "How should I set it up?", "↑ ↓ to move   Enter to pick   q to quit"
                 items = [("Fresh lab", "Every tool, plus a sorted Apps menu, a dark theme and a wallpaper.", "Best for a new VM."),
-                         ("Only the tools", "Every tool. Your menus, theme and apps stay as they are.", "Best for an Ubuntu you already use.")]
+                         ("Only the tools", "Every tool. Your menus, theme and apps stay as they are.", "Best for a system you already use.")]
             elif page == "apps":
-                q, note = "Want the extra apps too?", "↑ ↓ to move   Enter to pick   Esc to go back"
-                items = [("All of them", "Obsidian, KeePassXC, VS Code, and extras for networks and the terminal.", ""),
+                q, note = "Want the extra apps too?", "↑ ↓ to move   Enter to pick   " + ("Esc to go back" if DESKTOP else "q to quit")
+                items = [("All of them", "Extras for networks and the terminal, like zsh, fzf and ProxyChains." if SERVER else "Obsidian, KeePassXC, VS Code, and extras for networks and the terminal.", ""),
                          ("None", "Only the lab's own tools.", ""), ("Let me choose", "Pick them one by one.", "")]
             elif page == "ai":
                 q, note = "Want AI in your lab?", "↑ ↓ to move   Enter to pick   Esc to go back"
                 items = [("Not now", "You can add it later.", ""), ("T3 Code and the AI tools", "An app for AI agents, plus every AI tool we recommend.", ""),
                          ("Only T3 Code", "One app for Claude Code, Codex and more. Bring your own account.", ""), ("Let me choose", "Pick them one by one.", "")]
+                if SERVER: items = [items[0], ("The AI tools", "Every AI tool we recommend that works without a desktop.", ""), items[3]]
             else:
                 q, note = {"apps list": "Pick your apps", "ai list": "Pick your AI tools"}[page], "Space to pick   a for all   Enter when you're done   Esc to go back"
             if list_:
@@ -1529,7 +1705,7 @@ def ask():
             if k == "up": at = (at - 1) % n
             elif k == "down": at = (at + 1) % n
             elif k == "q": return None
-            elif k == "esc" and page != "mode": page, at = {"apps": "mode", "apps list": "apps", "ai": came, "ai list": "ai"}[page], 0
+            elif k == "esc" and page != "mode" and (DESKTOP or page != "apps"): page, at = {"apps": "mode", "apps list": "apps", "ai": came, "ai list": "ai"}[page], 0
             elif k == "space" and list_: on ^= {list_[at][0]}
             elif k == "a" and list_: picked[kind] = set() if len(on) == len(list_) else {a[0] for a in list_}
             elif k == "enter":
@@ -1537,7 +1713,7 @@ def ask():
                 elif page == "apps" and at < 2: picked["apps"], page, came, at = {a[0] for a in APPS} if at == 0 else set(), "ai", "apps", 0
                 elif page == "apps": page, at = "apps list", 0
                 elif page == "apps list": page, came, at = "ai", "apps list", 0
-                elif page == "ai" and at == 3: page, at = "ai list", 0
+                elif page == "ai" and at == len(items) - 1: page, at = "ai list", 0
                 else:
                     if page == "ai": picked["ai"] = (set(), {a[0] for a in AI}, {"t3code"})[at]
                     return mode, " ".join(a[0] for a in APPS + AI if a[0] in picked["apps"] | picked["ai"])
@@ -1575,7 +1751,7 @@ class Work:
         self.part = {}
         for at, n, _ in self.busy:
             if n not in STEPS: continue
-            self.part[n] = apt()[0] if n == "ubuntu-packages" else 0.92 * (1 - math.exp(-(time.time() - at) / STEPS[n]))
+            self.part[n] = apt()[0] if n == "system-packages" else 0.92 * (1 - math.exp(-(time.time() - at) / STEPS[n]))
         total = sum(STEPS.values()); got = sum(w * (1 if n in self.done else self.part.get(n, 0)) for n, w in STEPS.items())
         self.share = 1 if self.over else 0.99 * got / total
         return self
@@ -1619,14 +1795,14 @@ def watch():
                 live = []
                 for at, n, _ in work.busy[-room * 2:] if not log else []:
                     what = n.replace("peass-", "")
-                    if n == "ubuntu-packages": what += "  " + apt()[1]
+                    if n == "system-packages": what += "  " + apt()[1]
                     age = int(now - at); live.append(paint(SPIN[int(now * 11 + len(live)) % 10], 0.3, 1) + " " + text(what[:col - 12], WHITE) + text(f"  {clock(age)}" if age > 2 else "", FAINT))
                 if log: rows += ["  " + x for x in log_tail(work, room, W)]
                 elif two: rows += ["  " + pad(live[i], col + 4) + (live[i + 1] if i + 1 < len(live) else "") for i in range(0, len(live), 2)]
                 else: rows += ["  " + x for x in live[:room]]
                 if not live and not log: rows.append("  " + text("Making sure every tool starts" if work.checks else "Starting up", SOFT) + text(f"  {work.checks} checked" if work.checks else "", FAINT))
             rows = rows[:h - 2]; rows += [""] * (h - 2 - len(rows))
-            rows += ["", "  " + text("l", SOFT) + text(" hide the log   " if log else " show the log   ", FAINT) + text("q", SOFT) + text(" close this screen, and it keeps installing" if W > 62 else " close, and it keeps going", FAINT)]
+            rows += ["", "  " + text("l", SOFT) + text(" hide the log   " if log else " show the log   ", FAINT) + text("q", SOFT) + text((" close this screen, but leave WSL open" if WSL else " close this screen, and it keeps installing") if W > 62 else " close, and it keeps going", FAINT)]
             s.draw(rows); k = s.key(0.09)
             if k == "l": log = not log
             if k in ("q", "esc"): return False
@@ -1639,7 +1815,7 @@ def finish():
     good = sum(work.done.values()); print("\n  " + paint("Your lab is ready.", 0, 0.7, True) + text(f"  {good} steps in {clock(took)}, and {work.checks} tools checked." if took else "", SOFT))
     for b in work.bad: print("  " + text("✗ ", BAD) + text(b, WHITE))
     if work.bad: print("  " + text("Run hacking-lab upgrade to try again. The logs are in ~/.hacking-lab/logs.", SOFT))
-    print("\n  " + text("Log out and back in, and your tools are in the Apps menu in the top bar." if FRESH else "Open a new terminal, and the tools are ready to use.", WHITE))
+    print("\n  " + text("Log out and back in, and your tools are in the Apps menu in the top bar." if FRESH else "Log out and back in, and the tools are ready to use." if SERVER else "Open a new terminal, and the tools are ready to use.", WHITE))
     more = {"burp-mcp", "ghidra-mcp", "fourfold", "cloudflare-audit", "trailofbits"} & set(PICKS)
     if "t3code" in PICKS: print("  " + text("Open T3 Code to sign in to your AI agent.", WHITE))
     if more: print("  " + text("To finish your AI add-ons, paste this into your agent:", WHITE) + "\n    " + text('Run "hacking-lab guide", then finish my AI add-ons.', SOFT))
@@ -1653,7 +1829,7 @@ if __name__ == "__main__":
             if not a: sys.exit(3)
             print(a[0]); print(a[1])
         elif watch(): finish()
-        else: print("\n  " + paint("It keeps installing.", 0, 0.7, True) + text("  To see this screen again: hacking-lab status\n", SOFT))
+        else: print("\n  " + paint("It keeps installing.", 0, 0.7, True) + text("  To see this screen again: hacking-lab status\n" + ("  Leave this window open until it's done, because WSL stops when you close it.\n" if WSL else ""), SOFT))
     except KeyboardInterrupt: sys.exit(3 if sys.argv[1] == "ask" else 0)
 LAB_SCREEN
 }
@@ -1661,7 +1837,7 @@ can_draw() {   # is there a person at a terminal that's big enough? Agents and s
   [ -t 0 ] && [ -t 1 ] && [ -z "$LAB_PLAIN" ] && [ "${TERM:-dumb}" != dumb ] && command -v python3 > /dev/null || return 1
   local h w; read -r h w < <(stty size); [ "${w:-0}" -ge 60 ] && [ "${h:-0}" -ge 20 ]
 }
-screen() { STATE=$STATE SYS=$SYS MODE=$MODE PICKS=$PICKS python3 -I -X utf8 <(screen_code) "$1"; }
+screen() { STATE=$STATE SYS=$SYS MODE=$MODE PICKS=$PICKS WSL=$WSL SERVER=$SERVER DESKTOP=$(has_desktop || echo no) python3 -I -X utf8 <(screen_code) "$1"; }
 follow() {     # shows the progress until it's done
   if can_draw && screen watch; then return; fi
   while read -r line; do
@@ -1670,27 +1846,33 @@ follow() {     # shows the progress until it's done
   kill $! 2>/dev/null
   show_status
   if [ "$MODE" = fresh ]; then echo "Log out and back in to see the Apps menu in the top bar."
+  elif [ -n "$SERVER" ]; then echo "Log out and back in, and the tools are ready to use."
   else echo "Open a new terminal, and the tools are ready to use."; fi
 }
 
 everything() {
-  check_machine
+  check_machine; check_ready
+  if [ -n "$ONLY_TOOLS" ] && [ "$CHOSEN" = fresh ]; then
+    echo "A fresh lab needs the GNOME desktop, and $([ -n "$WSL" ] && echo "WSL doesn't have one" || echo "this doesn't have it"), so you're getting only the tools$([ -z "$SERVER" ] || echo " that work in a terminal")."; fi
   local free answers; free=$(df --output=avail -BG "$HOME" | tail -1 | tr -dc 0-9)
   if [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then echo "It's already running."; follow; return; fi
   [ "$free" -ge 25 ] || [ -e "$STATE/status" ] || { echo "This needs about 25 GB free. You have $free GB."; exit 1; }
   if [ -z "$CHOSEN" ] && [ ! -e "$STATE/mode" ] && can_draw; then
     answers=$(screen ask) || { echo "Nothing was installed."; exit 1; }
-    { read -r MODE; read -r PICKS; } <<< "$answers"
+    { read -r MODE; read -r PICKS; } <<< "$answers"      # on a server this says tools, and SERVER stays 1
   fi
-  if [ "$MODE" = fresh ]; then echo "Setting up a fresh hacking lab."; else echo "Installing only the tools."; fi
+  if [ "$MODE" = fresh ]; then echo "Setting up a fresh hacking lab."; elif [ -n "$SERVER" ]; then echo "Installing the tools for a server, without anything that needs a desktop."; else echo "Installing only the tools."; fi
   [ -z "$PICKS" ] || echo "With: $PICKS"
-  echo "Type your password once, and the rest runs by itself. You can even close this window."
-  sudo -v || exit 1
-  mkdir -p "$STATE"; echo "$MODE" > "$STATE/mode"; echo "$PICKS" > "$STATE/packs"; : > "$STATE/status"
+  [ -z "$LOW" ] || echo "There isn't much memory here, so it builds one thing at a time. That takes longer."
+  # Cloud servers often have a user without a password. "sudo -v" would still ask for one.
+  if sudo -n true 2>/dev/null; then echo "It runs by itself from here. $([ -n "$SERVER" ] && echo "You can even disconnect.")"
+  else echo "Type your password once, and the rest runs by itself. $([ -n "$WSL" ] && echo "Leave this window open until it's done, because WSL stops when you close it." || { [ -n "$SERVER" ] && echo "You can even disconnect." || echo "You can even close this window."; })"; fi
+  sudo -n true 2>/dev/null || sudo -v || { id -nG | grep -qwE 'sudo|admin|wheel' || no_sudo; exit 1; }
+  mkdir -p "$STATE"; echo "$(mode_name)" > "$STATE/mode"; echo "$PICKS" > "$STATE/packs"; : > "$STATE/status"
   # Both parts run on their own, so closing the window doesn't stop them
   sudo systemctl reset-failed hacking-lab-system 2>/dev/null
   sudo systemd-run -q --unit=hacking-lab-system --collect --setenv=SUDO_USER="$USER" --setenv=LAB_NOT_A_VM="$LAB_NOT_A_VM" \
-    --setenv=LAB_MODE="$MODE" --setenv=LAB_PICKS="$PICKS" /bin/bash "$SELF" --system || exit 1
+    --setenv=LAB_MODE="$(mode_name)" --setenv=LAB_PICKS="$PICKS" /bin/bash "$SELF" --system || exit 1
   LAB_WAIT_APT=1 setsid nohup bash "$SELF" --user > "$STATE/setup.log" 2>&1 < /dev/null &
   follow
 }
@@ -1698,13 +1880,16 @@ everything() {
 CHOSEN=
 while :; do
   case ${1:-} in
-    --fresh)  MODE=fresh CHOSEN=1; shift ;;
+    --fresh)  MODE=fresh CHOSEN=fresh; shift ;;
     --tools)  MODE=tools CHOSEN=1; shift ;;
-    --with)   [ -n "${2:-}" ] || { echo "Say which packs, like: --with notes,network"; exit 1; }; pick "$2"; CHOSEN=1; shift 2 ;;
-    --with=*) pick "${1#*=}"; CHOSEN=1; shift ;;
+    --server|--no-gui) MODE=server CHOSEN=1; shift ;;
+    --with)   [ -n "${2:-}" ] || { echo "Say which packs, like: --with notes,network"; exit 1; }; pick "$2"; CHOSEN=${CHOSEN:-1}; shift 2 ;;
+    --with=*) pick "${1#*=}"; CHOSEN=${CHOSEN:-1}; shift ;;
     *) break ;;
   esac
 done
+ONLY_TOOLS=; if [ "$MODE" = fresh ] && ! has_desktop; then ONLY_TOOLS=1; if headless; then MODE=server; else MODE=tools; fi; fi
+[ "$MODE" != server ] || server_mode
 case ${1:-} in
   "")       everything ;;
   --system) check_machine; system_part ;;
@@ -1713,7 +1898,7 @@ case ${1:-} in
   --menu)   build_menu ;;
   --lab)    shift; lab "$@" ;;
   --look)   mkdir -p "$STATE"; look force; fastfetch_logo force ;;
-  --ubuntu-look) look reset; fastfetch_logo reset ;;
+  --default-look|--ubuntu-look) look reset; fastfetch_logo reset ;;
   --status) if can_draw && [ -e "$STATE/lock" ] && ! flock -n "$STATE/lock" true; then screen watch; else show_status; fi ;;
-  *)        sed -n '2,33p' "$SELF"; exit 1 ;;
+  *)        sed -n '2,/^# Logs:/p' "$SELF"; exit 1 ;;
 esac

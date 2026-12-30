@@ -43,12 +43,13 @@ body:
       options:
         - Fresh lab
         - Only the tools
+        - Server
     validations:
       required: true
   - type: input
     id: vm
     attributes:
-      label: VM app and Ubuntu version
+      label: VM app or WSL, and which system
       placeholder: UTM, Ubuntu 26.04
     validations:
       required: true

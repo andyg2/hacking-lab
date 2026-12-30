@@ -1,6 +1,6 @@
 ![Hacking Lab, in ANSI block art, next to an old monitor with a skull on the screen](assets/banner.png)
 
-[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04_LTS-E95420?style=for-the-badge&labelColor=000000&logo=ubuntu&logoColor=E95420)](#build-the-vm) [![Works on Intel and ARM64](https://img.shields.io/badge/CPU-Intel_%2B_ARM64-0000AA?style=for-the-badge&labelColor=000000)](#build-the-vm) [![Setup: one command](https://img.shields.io/badge/Setup-One_command-AA0000?style=for-the-badge&labelColor=000000)](#with-the-script-recommended) [![Apache 2.0 license](https://img.shields.io/badge/License-Apache_2.0-555555?style=for-the-badge&labelColor=000000)](LICENSE) [![Xen Cyber Academy: get early access](https://img.shields.io/badge/Xen_Cyber_Academy-Early_access-007A7A?style=for-the-badge&labelColor=000000)](https://xen.world/academy)
+[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04_LTS-E95420?style=for-the-badge&labelColor=000000&logo=ubuntu&logoColor=E95420)](#build-the-vm) [![Also Debian and WSL](https://img.shields.io/badge/Also-Debian_%2B_WSL-A80030?style=for-the-badge&labelColor=000000)](#other-systems-and-wsl) [![Works on Intel and ARM64](https://img.shields.io/badge/CPU-Intel_%2B_ARM64-0000AA?style=for-the-badge&labelColor=000000)](#build-the-vm) [![Setup: one command](https://img.shields.io/badge/Setup-One_command-AA0000?style=for-the-badge&labelColor=000000)](#with-the-script-recommended) [![Apache 2.0 license](https://img.shields.io/badge/License-Apache_2.0-555555?style=for-the-badge&labelColor=000000)](LICENSE) [![Xen Cyber Academy: get early access](https://img.shields.io/badge/Xen_Cyber_Academy-Early_access-007A7A?style=for-the-badge&labelColor=000000)](https://xen.world/academy)
 
 # hacking-lab
 
@@ -19,6 +19,8 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 ## Contents
 
 - [Build the VM](#build-the-vm)
+  - [Other systems and WSL](#other-systems-and-wsl)
+  - [On a VPS](#on-a-vps)
 - [Install the tools](#install-the-tools)
   - [With the script (recommended)](#with-the-script-recommended)
   - [With an AI agent](#with-an-ai-agent)
@@ -57,18 +59,60 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 3. Shut the VM down, remove the Ubuntu disc (the ISO file) from its CD/DVD drive in the VM's settings, and start it again.
 4. Take a snapshot before you install anything else. If you break something, you go back to it.
 
+### Other systems and WSL
+
+Ubuntu 26.04 is the one we recommend, and the one a fresh lab is designed for. The setup also runs on these:
+
+| System | What you get |
+| --- | --- |
+| Ubuntu 24.04 or newer | Everything. On 24.04, the Apps menu has a plainer look and there's no fastfetch. |
+| Debian 13 or newer, with GNOME | Everything, with Debian's own dock and window style. The Apps menu has a plainer look, and a few small apps like Calendar stay, because Debian's desktop needs them. |
+| Linux Mint, Pop!_OS and others built on Ubuntu or Debian | Every tool. A fresh lab needs the GNOME desktop, so with any other desktop you get tools only. |
+| Ubuntu or Debian in WSL 2 on Windows | Every tool. There's no Linux desktop, so it's always tools only. |
+
+It doesn't run on Kali or Parrot, because they come with their own tools and this lab is meant to replace them. It doesn't run on Fedora or Arch either, or on macOS or Windows itself. Use a VM or WSL there.
+
+In VirtualBox, Debian doesn't have the package for copy and paste and screen resizing. Add [Guest Additions](https://www.virtualbox.org/manual/ch04.html) yourself if you want those.
+
+**On Debian,** the installer leaves out `sudo` if you give root a password. If yours did, the setup tells you how to add it.
+
+**In WSL:**
+
+1. In PowerShell, run `wsl --install -d Ubuntu-26.04`, or use `Debian` instead.
+2. Open it, and [run the script](#with-the-script-recommended) like you would in a VM. It needs WSL 2 with systemd on. If something's off, it tells you what to change.
+3. Leave the window open until it's done, because WSL stops when you close it.
+
+Burp, Ghidra and Wireshark open in their own windows on Windows 11, and on Windows 10 with the newest WSL. A few things work better in a VM:
+
+- **Listeners.** Other machines can't reach a reverse shell or Responder in WSL unless you turn on [mirrored networking](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking).
+- **Keeping things apart.** WSL can open your Windows files and run Windows programs, so a VM is safer for malware and exploits you don't trust. `sandbox` hides your Windows files too.
+- **Snapshots.** WSL doesn't have them, but `wsl --export` in PowerShell saves a copy.
+
+### On a VPS
+
+A VPS is good for long scans, and for listeners the internet can reach. Get one with Ubuntu 24.04 or newer, or Debian 13. Then [run the script](#with-the-script-recommended) over SSH. It sees that there's no desktop and installs the **server** setup, or you can ask for it yourself with `bash setup.sh --server`.
+
+You get every tool that works in a terminal, with `tshark` in place of Wireshark. It leaves out Burp Suite, Ghidra, CyberChef, firepwn, BloodHound, MobSF and Juice Shop, because you use those in a window or a browser. The collectors for BloodHound are still there.
+
+- **Logged in as root?** Most companies start you off that way. The setup gives you the commands to make a normal user who can log in with the same SSH key.
+- **Size.** We suggest 4 GB of memory and 40 GB of disk. With less than about 3 GB of memory, building the tools can run out, so the setup first gives you a command that adds swap.
+- **You can disconnect** while it installs. See how it's going with `hacking-lab status`.
+- **Nothing is opened to the internet.** The setup doesn't start any servers, change your firewall or touch your SSH settings. But many VPSes have no firewall, so anyone can reach a listener as soon as you start one.
+- **Check the rules first.** Many VPS companies don't allow scanning, even when the target gave you permission.
+
 Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
 
 ## Install the tools
 
 You don't have to install all of this by hand. [setup.sh](setup.sh) installs the tools on this list, on Intel, AMD and ARM64, and checks that they start. You add the Burp and browser extensions yourself, along with anything that needs its own public server. The tools in the [AI](#ai) section are only added if you ask for them.
 
-There are two ways to set it up:
+There are three ways to set it up:
 
 - **Fresh lab** - Best for a new VM. You get every tool, plus an Apps menu sorted by category like Kali's, zsh, a wallpaper, a dark theme, scrolling that moves the way a Mac's does, and a Firefox that opens straight to a homepage with the links you'll use most. It also removes apps you don't need in a lab, like the office suite, email, music and games. [See what it looks like](#what-a-fresh-lab-looks-like).
-- **Tools only** - Installs every tool, turns on [Safe Chain](#built-in-protection) in your terminal, and leaves the rest of your Ubuntu alone.
+- **Tools only** - Installs every tool, turns on [Safe Chain](#built-in-protection) in your terminal, and leaves the rest of your system alone. This is the one for WSL.
+- **Server** - Only the tools that work in a terminal, for a [VPS](#on-a-vps) or any machine without a desktop.
 
-You can add any of these packs to either one:
+You can add any of these packs to each one. A server skips the apps that need a window:
 
 - **notes** - [Obsidian](https://obsidian.md) for notes and reports, and [KeePassXC](https://keepassxc.org) for passwords.
 - **code** - [VS Code](https://code.visualstudio.com), for reading source code and writing your own tools.
@@ -78,10 +122,10 @@ You can add any of these packs to either one:
 
 ### With the script (recommended)
 
-This is the easiest way. Open a terminal in your Ubuntu VM and paste this in:
+This is the easiest way. Open a terminal in your VM, WSL or VPS and paste this in:
 
 ```bash
-sudo apt update; sudo apt install -y git
+sudo apt update; sudo apt install -y git python3
 git clone https://github.com/haccer/hacking-lab.git
 cd hacking-lab && bash setup.sh
 ```
@@ -93,6 +137,7 @@ It asks how to set up the lab, which extra apps you want, and whether you want A
 ```bash
 bash setup.sh --fresh --with all
 bash setup.sh --tools
+bash setup.sh --server
 bash setup.sh --with notes,network
 bash setup.sh --tools --with all
 bash setup.sh --fresh --with all,ai
@@ -108,7 +153,7 @@ Already use a coding agent? It can set up the lab for you instead. [AGENTS.md](A
 
 The agent runs on your own computer and sets up the VM from there, so you don't have to sign in to anything inside the VM. These steps use [Claude Code](https://code.claude.com/docs/en/setup), which needs a paid Claude plan or an API account. Other coding agents that read `AGENTS.md` can follow it too.
 
-1. In your Ubuntu VM, open a terminal, turn on SSH, and get the VM's address and your username:
+1. In your VM, open a terminal, turn on SSH, and get the VM's address and your username:
 
    ```bash
    sudo apt update; sudo apt install -y openssh-server
@@ -141,7 +186,7 @@ The setup adds a `hacking-lab` command to your VM. It works from any folder, so 
 | `hacking-lab info` | Lists what's installed and how to use it. |
 | `hacking-lab status` | Shows the progress, then what worked and what failed. |
 | `hacking-lab look` | Sets the wallpaper and theme again. |
-| `hacking-lab ubuntu-look` | Goes back to Ubuntu's wallpaper, theme, fastfetch logo and scrolling. |
+| `hacking-lab default-look` | Goes back to your system's own wallpaper, theme, fastfetch logo and scrolling. |
 
 Is your lab from before this command? Run `git pull && bash setup.sh` in the `hacking-lab` folder once, and you'll have it.
 
