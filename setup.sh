@@ -1510,7 +1510,7 @@ write_report() {   # "hacking-lab info" shows it
       echo "- Other machines can't connect to a listener in WSL unless you turn on mirrored networking in WSL's settings on Windows, and allow it in Windows' firewall."
     elif [ -n "$SERVER" ]; then
       echo "- This is a server setup, so there's nothing that needs a window: no Burp Suite, Ghidra, CyberChef, firepwn, BloodHound, MobSF or Juice Shop. To add them: \`bash ~/.hacking-lab/repo/setup.sh --tools\`."
-      echo "- Nothing was opened to the internet, and your firewall is the way you left it. Listeners like Responder, ligolo-proxy or Sliver need their ports opened by you."
+      echo "- Nothing was opened to the internet, and your firewall is the way you left it. If you don't have one, anyone can reach a listener like ligolo-proxy or Sliver as soon as you start it."
       echo "- Keep a scan running when you disconnect: start it inside \`tmux\`, and get back to it with \`tmux attach\`."
       echo "- \`tshark\` is Wireshark for the terminal. It can see the network once you've logged out and back in."
     else echo "- Wireshark can see your network once you've logged out and back in."; fi

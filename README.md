@@ -95,9 +95,9 @@ A VPS is good for long scans, and for listeners the internet can reach. Get one 
 You get every tool that works in a terminal, with `tshark` in place of Wireshark. It leaves out Burp Suite, Ghidra, CyberChef, firepwn, BloodHound, MobSF and Juice Shop, because you use those in a window or a browser. The collectors for BloodHound are still there.
 
 - **Logged in as root?** Most companies start you off that way. The setup gives you the commands to make a normal user who can log in with the same SSH key.
-- **Size.** 4 GB of memory and 40 GB of disk is enough. With less than about 3 GB of memory, building the tools can run out, so the setup first gives you a command that adds swap.
+- **Size.** We suggest 4 GB of memory and 40 GB of disk. With less than about 3 GB of memory, building the tools can run out, so the setup first gives you a command that adds swap.
 - **You can disconnect** while it installs. See how it's going with `hacking-lab status`.
-- **Nothing is opened to the internet.** The setup doesn't start any servers, change your firewall or touch your SSH settings. When you start a listener, you open its port yourself.
+- **Nothing is opened to the internet.** The setup doesn't start any servers, change your firewall or touch your SSH settings. But many VPSes have no firewall, so anyone can reach a listener as soon as you start one.
 - **Check the rules first.** Many VPS companies don't allow scanning, even when the target gave you permission.
 
 Taking the OSCP? OffSec expects you to use Kali for the exam, so keep a Kali VM for that.
