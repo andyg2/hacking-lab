@@ -47,6 +47,7 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 - [Reversing and mobile](#reversing-and-mobile)
 - [AI](#ai)
   - [The AI hub](#the-ai-hub)
+  - [Playbooks](#run-a-playbook)
 - [Wordlists and payloads](#wordlists-and-payloads)
 - [References](#references)
 - [Places to practice](#places-to-practice)
@@ -189,7 +190,7 @@ The setup adds a `hacking-lab` command to your VM. It works from any folder, so 
 | `hacking-lab look` | Sets the wallpaper and theme again. |
 | `hacking-lab default-look` | Goes back to your system's own wallpaper, theme, fastfetch logo and scrolling. |
 | `hacking-lab hub NAME` | Opens Claude Code in an engagement, with the [AI hub](#the-ai-hub). |
-| `hacking-lab playbook` | Lists the AI hub's [playbooks](#playbooks), and runs one with `run ENGAGEMENT NAME`. |
+| `hacking-lab playbook` | Lists the AI hub's [playbooks](#run-a-playbook), and runs one with `run ENGAGEMENT NAME`. |
 
 Is your lab from before this command? Run `git pull && bash setup.sh` in the `hacking-lab` folder once, and you'll have it.
 
@@ -411,25 +412,102 @@ Your agent connects the ones you picked and walks you through any clicks in Burp
 
 ### The AI hub
 
-**Tell [Claude Code](https://code.claude.com/docs/en/overview) what you want to test, and it picks and runs the lab's tools for you.** It only reaches what you've said you may test. Add it with `hacking-lab add hub`, or pick it during the setup.
+**Tell [Claude Code](https://code.claude.com/docs/en/overview) what you want to test, and it picks and runs the lab's tools for you.** It only reaches what you've said you may test, and it keeps a record of everything it does. Add it with `hacking-lab add hub`, or pick it during the setup.
 
-```bash
-hacking-lab hub htb-cap        # or pick "AI Hub" in the Apps menu
+#### Start an engagement
+
+An engagement is one job: a Hack The Box machine, a bug bounty program or a client test. **Starting one is the only setup the hub needs.** One command makes the engagement's folder, tells Claude Code about every tool in the lab and how to use them, and puts the scope check in place. Then it opens Claude Code there, ready to work. Run `hacking-lab hub`, or pick AI Hub in the Apps menu:
+
+```console
+$ hacking-lab hub
+Engagement name [practice]: acme
+
+acme  ~/engagements/acme
+
+  Scope      only this machine   add your targets: nano scope.txt
+  Findings   none yet
+  Files      allow.txt  jobs/  logs/  loot/  notes.md  output/  prompts.md  scope.txt
+
+  Sample prompts are in prompts.md. In Claude, type !cat prompts.md
 ```
 
-That makes a folder for the engagement in `~/engagements/htb-cap`, and opens Claude Code in it. The first time, Claude Code signs you in with your own Claude account, and asks if you trust the folder. Say yes, so the hub's tools and its scope check turn on.
+**What that command set up**, in `~/engagements/acme`:
 
-- **`scope.txt` is what you may test.** Put one domain, address or range on each line, like `*.example.com` or `10.10.11.0/24`. The lab's tools can't reach anything else from that folder, whether Claude runs them through the hub or in its own terminal. Claude can read the file, but only you can change it. Your own machine is always allowed, for targets like Juice Shop.
-- **It knows the lab.** The hub gives Claude the list of tools in the Apps menu, and each tool's help from the version you have, so it uses the right options.
-- **It keeps a record.** Every command and its output goes in the folder, long scans run in `tmux` so you can watch them, and confirmed findings go in `findings.md` with their evidence.
-- **Sample prompts** are in each engagement's `prompts.md`. In Claude Code, type `!cat prompts.md` to see them, and add your own.
-- **It asks first** before anything risky, like changing data, sending a lot of traffic or running an exploit. Claude Code's own permission questions stay on as well.
+| Made for you | What it does |
+| --- | --- |
+| **The lab's tools, connected to Claude** (`.mcp.json`) | Connects Claude Code to the hub. Through it, Claude can see all the lab's tools, more than 80, sorted by category: Recon, Web, Exploitation, Passwords and Wordlists, Internal Networks, Cloud, Code and APIs, Reversing and Mobile, and Smart Contracts. For each one, it gets what it's for and the help of the version you have installed. It can run them, run long scans in the background, and save findings. |
+| **Claude's instructions** (`CLAUDE.md`) | Claude Code reads this by itself when it opens. It says how to work here: look up the right tool first, read its help, use a playbook for common jobs, keep a record, stay in scope, and ask you before anything risky. |
+| **The scope check** (`.claude/settings.json`) | Checks every command Claude runs, in the hub or in its own terminal, against `scope.txt`, and blocks anything else. It also stops Claude from changing the scope. |
+| **Your files** | `scope.txt` (empty until you fill it), `allow.txt`, `notes.md`, `prompts.md`, and folders for output, jobs, logs and loot. See [what's in an engagement](#whats-in-an-engagement). |
 
-- **It shows how long jobs will take.** Long scans run in the background, and Claude sees how far along each one is and the time left, so it can tell you before you wait all night.
+So you don't have to explain the lab to Claude, or tell it which tools you have. Ask for what you want, like "find the subdomains of example.com", and it picks subfinder because the hub told it that's the lab's tool for that job.
 
-#### Playbooks
+All of this stays inside the engagement's folder. Your own Claude Code settings aren't changed, and Claude opened anywhere else doesn't get the hub. Run `hacking-lab hub acme` again later to carry on: your scope, notes and findings are kept, and the instructions are brought up to date.
 
-A playbook is a ready-made set of steps, like "find the subdomains, see which are live, then scan them". Ask Claude to use one, or start one yourself with `hacking-lab playbook run ENGAGEMENT NAME`. Steps run in order, or at the same time when they don't need each other, and each one is checked against the scope just before it starts. Steps that send a lot of requests wait for your OK.
+The first time, Claude Code signs you in with your own Claude account, and asks if you trust the folder. **Say yes.** Until you do, Claude Code doesn't load the hub or the scope check.
+
+#### Say what you may test
+
+Put one domain, address or range on each line of `scope.txt`. You can do it while Claude is open, in another terminal:
+
+```console
+$ nano ~/engagements/acme/scope.txt
+example.com
+*.example.com
+10.10.11.0/24
+!admin.example.com
+```
+
+`*.example.com` is every subdomain, and a line starting with `!` is never allowed, even if another line includes it. Your own machine is always allowed, for practice targets like Juice Shop. Claude can read the file, but only you can change it.
+
+#### Ask for what you want
+
+Claude finds the right tool, reads the help of the version you have, runs it and tells you what it found. It looks something like this:
+
+```text
+> Which hosts under example.com are live, and what do they run?
+
+● hacking-lab - engagement
+  ⎿  Engagement: acme (/home/you/engagements/acme)
+     == Scope: example.com, *.example.com
+     == Recent commands: Nothing run yet.  == Findings: None yet. …
+
+● hacking-lab - find_tools (need: "subdomains")
+  ⎿  subfinder [Recon] (command: subfinder): Finds subdomains from public sources.
+     subjack [Recon] (command: subjack): Finds subdomains that can be taken over.
+
+● hacking-lab - tool_help (tool: "httpx")
+  ⎿  $ httpx -h …
+
+● hacking-lab - run (command: "subfinder -d example.com -silent | httpx -silent -sc -title -td")
+  ⎿  exit: 0, 38.4s. Output saved to output/20261231-201502-subfinder.txt.
+     https://www.example.com [200] [Example Domain] [Nginx]
+     https://shop.example.com [200] [Shop] [Next.js,Cloudflare]
+
+  Two hosts answer. shop.example.com runs Next.js behind Cloudflare, and www is a plain
+  Nginx page. Want me to run web-triage on them next?
+```
+
+Anything outside the scope is stopped before it starts, whether Claude runs it through the hub or in its own terminal:
+
+```text
+● hacking-lab - run (command: "nmap -sV 10.10.12.7")
+  ⎿  Blocked: 10.10.12.7 is not in scope.txt for this engagement (/home/you/engagements/acme).
+     Only the user can change the scope. Ask them, and don't try another way.
+```
+
+Long scans run in the background, in `tmux`, and Claude checks how far along they are:
+
+```text
+● hacking-lab - job_status
+  ⎿  - 20261231-201930-nuclei: running, 41% after 9 min, about 13 min left at the recent rate: nuclei -l urls.txt …
+```
+
+If a scan will take more than an hour, Claude tells you and offers to change it. It also asks first before anything risky, like changing data, sending a lot of traffic or running an exploit, and Claude Code's own permission questions stay on as well.
+
+#### Run a playbook
+
+A playbook is a ready-made set of steps, like "find the subdomains, see which are live, then scan them". Steps run in order, or at the same time when they don't need each other, and each one is checked against the scope just before it starts. Steps that send a lot of requests wait for your OK.
 
 | Playbook | What it does |
 | --- | --- |
@@ -439,22 +517,113 @@ A playbook is a ready-made set of steps, like "find the subdomains, see which ar
 | `content-discovery` | Hidden files and folders on a site, with ffuf and a wordlist |
 | `code-review` | Bugs and leaked secrets in source code on your machine, with Semgrep, TruffleHog and Titus at once |
 
-```bash
-hacking-lab playbook                                            # list them, with their inputs
-hacking-lab playbook plan htb-cap host-triage target=10.10.11.5 # see the commands it would run
-hacking-lab playbook run htb-cap host-triage target=10.10.11.5  # run one yourself
-hacking-lab playbook status htb-cap                             # how it's going
-hacking-lab playbook copy web-triage                            # make your own version
+Ask Claude to use one, and it asks you before the steps that need your OK:
+
+```text
+> Run web-triage on example.com, at gentle speed.
+
+● hacking-lab - run_playbook (name: "web-triage", inputs: {"domain": "example.com", "speed": "gentle"})
+  ⎿  Started playbook web-triage as job 20261231-202210-web-triage. Steps: subdomains, live, urls, scan.
+     These steps wait for the user's OK: scan. When job_status says one is waiting, ask the user, …
+
+● hacking-lab - job_status
+  ⎿  - 20261231-202210-web-triage: running, 3 of 4 steps done; scan needs your OK: playbook web-triage domain=example.com speed=gentle
+
+  6 hosts are live. The scan step runs nuclei on them at 5 requests a second, leaving out
+  intrusive templates. Shall I start it?
+
+> yes
+
+● hacking-lab - approve_step (job: "20261231-202210-web-triage", step: "scan", approve: true)
+  ⎿  scan will run.
 ```
 
-Each playbook is a short [TOML](https://toml.io) file in [hub/playbooks](hub/playbooks). `copy` puts one in `~/.config/hacking-lab/playbooks`, where your version replaces the lab's. A `playbooks` folder in an engagement does the same for that engagement only. Each step has an `id` and a command to `run`, and can have:
+Or run one yourself, without Claude. `plan` shows the exact commands first:
 
-- `needs`, the steps it waits for. Steps that don't need each other run at the same time.
-- `confirm = true`, to wait for your OK first.
-- `{out:STEP}` in its command, for another step's output file, and `{in_scope}`, which keeps only the lines whose host is in scope.
-- Inputs in `[inputs]`, like `{domain}`, and settings for each speed in `[speeds.gentle]` and `[speeds.normal]`.
+```console
+$ hacking-lab playbook plan acme web-triage domain=example.com
+Playbook web-triage in acme:
+  subdomains: (subfinder -d example.com -silent; echo example.com) | sort -u | python3 -I …/lab_hub.py --in-scope
+  live: httpx -l …/subdomains.txt -silent -nc -sc -title -td -server -rl 5 -t 5
+  urls: cut -d ' ' -f1 …/live.txt | sort -u
+  scan (asks first): nuclei -l …/urls.txt -nc -ni -rl 5 -c 5 -severity low,medium,high,critical -etags intrusive,dos,fuzz -stats -si 30
 
-The hub is a small [MCP server](https://modelcontextprotocol.io) in [hub](hub), written with only Python's own library. It doesn't change your Claude Code settings: everything it needs is in the engagement's own folder.
+$ hacking-lab playbook run acme web-triage domain=example.com
+…
+Run all of these, including the ones that ask first? [y/N] y
+Started 20261231-202210-web-triage. See how it's going with: hacking-lab playbook status acme 20261231-202210-web-triage
+
+$ hacking-lab playbook status acme
+- 20261231-202210-web-triage: running, 3 of 4 steps done; scan 41% after 9 min, about 13 min left at the recent rate: playbook web-triage domain=example.com
+```
+
+`hacking-lab playbook status acme JOB` shows each step, its command and the end of its output.
+
+More playbook commands:
+
+```bash
+hacking-lab playbook                    # list them, with their inputs
+hacking-lab playbook copy web-triage    # make your own version
+```
+
+#### Make your own playbooks
+
+Each playbook is a short [TOML](https://toml.io) file in [hub/playbooks](hub/playbooks). `hacking-lab playbook copy` puts one in `~/.config/hacking-lab/playbooks`, where your version replaces the lab's. A `playbooks` folder in an engagement does the same for that engagement only. This is the whole of `host-triage`:
+
+```toml
+name = "host-triage"
+description = "Open TCP ports on a host or range, then the services and versions on just those ports"
+
+[inputs]
+target = { required = true, description = "An IP address, a range like 10.10.11.0/24, or a host name." }
+ports = { default = "1000", description = "How many of the most common ports to check." }
+speed = { default = "gentle", choices = ["gentle", "normal"] }
+
+[speeds.gentle]
+timing = 3
+
+[speeds.normal]
+timing = 4
+
+[[step]]
+id = "ports"
+run = 'nmap -Pn -T{timing} --top-ports {ports} --open --stats-every 30s -oG {dir}/ports.gnmap {target}'
+
+[[step]]
+id = "open"
+needs = ["ports"]
+run = "grep -oE '[0-9]+/open' {dir}/ports.gnmap | cut -d/ -f1 | sort -un | paste -sd, -"
+
+[[step]]
+id = "services"
+needs = ["open"]
+confirm = true
+run = 'nmap -Pn -T{timing} -sV -sC -p "$(cat {out:open})" --stats-every 30s -oN {dir}/services.nmap {target}'
+```
+
+- `needs` lists the steps a step waits for. Steps that don't need each other run at the same time.
+- `confirm = true` waits for your OK first.
+- `{out:STEP}` is another step's output, and `{dir}` is a folder for this run. `{in_scope}` keeps only the lines whose host is in scope.
+- Inputs like `{target}` come from `[inputs]`, and each speed's settings from `[speeds.gentle]` or `[speeds.normal]`.
+- A step is skipped when a step it needs found nothing, unless it has `always = true`, like a summary at the end.
+
+#### What's in an engagement
+
+```text
+~/engagements/acme
+├── scope.txt             What you may test. Only you can change it.
+├── allow.txt             Hosts allowed for downloads only, like github.com. Never tested.
+├── notes.md              Notes you and Claude keep, so the next session can carry on.
+├── findings.md           Confirmed findings, with the evidence for each one. Made with the first one.
+├── prompts.md            Sample prompts to paste into Claude. Add your own.
+├── output/               Every command's output, and a folder for each playbook run.
+├── jobs/                 Background jobs and their logs.
+├── logs/commands.jsonl   Every command that ran, with its targets.
+├── loot/                 Files you download.
+└── CLAUDE.md, .mcp.json, .claude/   The hub's instructions and settings for this folder.
+```
+
+The hub is a small [MCP server](https://modelcontextprotocol.io) in [hub](hub), written with only Python's own library. It doesn't change your Claude Code settings: everything it needs is in the engagement's own folder. To see how a job is doing from the terminal, use `hacking-lab playbook status ENGAGEMENT`.
 
 ### Add-ons
 
