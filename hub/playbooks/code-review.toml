@@ -1,0 +1,28 @@
+# Source code on this machine, checked for bugs and leaked secrets. Nothing is sent anywhere, so it doesn't need a scope.
+name = "code-review"
+description = "Bugs and leaked secrets in a folder of source code, with Semgrep, TruffleHog and Titus at the same time"
+
+[inputs]
+path = { required = true, description = "A folder of source code on this machine, like loot/app" }
+
+[[step]]
+id = "semgrep"
+about = "Bugs, with Trail of Bits' Semgrep rules"
+run = 'semgrep scan --config ~/tools/semgrep-rules --metrics=off --quiet {path}'
+
+[[step]]
+id = "trufflehog"
+about = "Leaked keys and passwords. It doesn't check them against their services, so nothing leaves this machine."
+run = 'trufflehog filesystem --no-update --no-verification {path}'
+
+[[step]]
+id = "titus"
+about = "Leaked keys and passwords, with Titus's own rules"
+run = 'titus scan --accessibility private --format human {path}'
+
+[[step]]
+id = "summary"
+needs = ["semgrep", "trufflehog", "titus"]
+always = true
+about = "How much each tool found. Their full output is next to this file."
+run = 'cd {dir} && for f in semgrep trufflehog titus; do n=$(grep -c . $f.txt 2>/dev/null); printf "%-12s %s lines\n" "$f" "${n:-0}"; done'

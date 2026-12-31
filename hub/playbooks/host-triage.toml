@@ -1,0 +1,32 @@
+# The usual first steps against a machine: which ports are open, then what runs on them.
+name = "host-triage"
+description = "Open TCP ports on a host or range, then the services and versions on just those ports"
+
+[inputs]
+target = { required = true, description = "An IP address, a range like 10.10.11.0/24, or a host name. It has to be in scope." }
+ports = { default = "1000", description = "How many of the most common ports to check. 65535 checks them all, and takes much longer." }
+speed = { default = "gentle", choices = ["gentle", "normal"] }
+
+[speeds.gentle]
+timing = 3
+
+[speeds.normal]
+timing = 4
+
+[[step]]
+id = "ports"
+about = "Which of the most common ports are open"
+run = 'nmap -Pn -T{timing} --top-ports {ports} --open --stats-every 30s -oG {dir}/ports.gnmap {target}'
+
+[[step]]
+id = "open"
+needs = ["ports"]
+about = "The open ports, as one list"
+run = "grep -oE '[0-9]+/open' {dir}/ports.gnmap | cut -d/ -f1 | sort -un | paste -sd, -"
+
+[[step]]
+id = "services"
+needs = ["open"]
+confirm = true
+about = "The service and version on each open port, with nmap's default scripts"
+run = 'nmap -Pn -T{timing} -sV -sC -p "$(cat {out:open})" --stats-every 30s -oN {dir}/services.nmap {target}'

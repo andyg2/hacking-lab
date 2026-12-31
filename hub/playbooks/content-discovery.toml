@@ -1,0 +1,28 @@
+# Hidden files and folders on one site. It sends a request for every word in the list, so it asks first.
+name = "content-discovery"
+description = "Files and folders on a site that aren't linked anywhere, from a wordlist"
+
+[inputs]
+url = { required = true, description = "The site, like https://app.example.com, without a slash at the end. It has to be in scope." }
+wordlist = { default = "~/wordlists/SecLists/Discovery/Web-Content/common.txt", description = "One word per line" }
+speed = { default = "gentle", choices = ["gentle", "normal"] }
+
+[speeds.gentle]
+rate = 10
+threads = 5
+
+[speeds.normal]
+rate = 100
+threads = 40
+
+[[step]]
+id = "paths"
+confirm = true
+about = "Tries each word as a path. Answers that look like the site's usual not-found page are filtered out."
+run = 'ffuf -u {url}/FUZZ -w {wordlist} -rate {rate} -t {threads} -ac -noninteractive -o {dir}/ffuf.json -of json'
+
+[[step]]
+id = "found"
+needs = ["paths"]
+about = "What it found: status, size and address"
+run = '''jq -r '.results[] | "\(.status) \(.length) \(.url)"' {dir}/ffuf.json | sort -n'''

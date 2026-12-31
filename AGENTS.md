@@ -24,7 +24,7 @@ Ask all three questions at once, as multiple choice. Use your multiple choice qu
 **Do you want AI in the lab?** Pick one. Don't recommend an answer.
 
 - **Not now:** they can add it later.
-- **T3 Code and the AI tools:** T3 Code is an app inside the VM for agents like Claude Code and Codex. They sign in there with their own account. The tools are the ones in the AI section of `README.md`.
+- **T3 Code and the AI tools:** T3 Code is an app inside the VM for agents like Claude Code and Codex. They sign in there with their own account. The tools are the ones in the AI section of `README.md`, including the AI hub, where Claude Code picks and runs the lab's tools inside a scope they set.
 - **Only T3 Code.**
 
 On a server, offer only **Not now** and **The AI tools**, because T3 Code needs a desktop. The script leaves out whatever else needs one.
@@ -42,7 +42,7 @@ Their answers become options for `setup.sh`:
 | T3 Code and the AI tools | `--with ai` |
 | Only T3 Code | `--with t3code` |
 
-`all` never includes AI, so all of both is `--with all,ai`. Don't offer them one by one. If they ask for only some, `--with` also takes packs (`notes`, `code`, `network`, `terminal`) and single tools, like `--with notes,socat`. The AI ones are `t3code`, `promptfoo`, `burp-mcp`, `ghidra-mcp`, `fourfold`, `cloudflare-audit` and `trailofbits`. The script remembers the choices, so don't ask again when you update.
+`all` never includes AI, so all of both is `--with all,ai`. Don't offer them one by one. If they ask for only some, `--with` also takes packs (`notes`, `code`, `network`, `terminal`) and single tools, like `--with notes,socat`. The AI ones are `t3code`, `hub`, `promptfoo`, `burp-mcp`, `ghidra-mcp`, `fourfold`, `cloudflare-audit` and `trailofbits`. The script remembers the choices, so don't ask again when you update.
 
 ## 2. Run the script
 
@@ -104,6 +104,7 @@ Don't scan, attack or send requests to anything to test a tool.
 
 **Left for the user:**
 
+- **The AI hub, if they picked it:** `hacking-lab hub NAME` makes an engagement and opens Claude Code there. They sign in, trust the folder, and put what they may test in its `scope.txt`. Never fill in the scope for them.
 - **AI, if they picked it:** opening T3 Code and signing in to their agent. `hacking-lab info` has a section called AI with their picks and the message to paste. Tell them T3 Code starts on Full access, where the agent runs commands without asking, and that Supervised is under Settings > Threads > Permissions. Never change that setting for them.
 - **Burp Suite extensions:** Autorize, HUNT, HTTP Request Smuggler, CSPT and gRPC-Web Coder. They're added from inside Burp. Titus has one as well, already downloaded: Extensions > Add, then `~/tools/titus/titus-burp.jar`.
 - **Browser extension:** DOMLogger++.
@@ -130,6 +131,8 @@ Never restore, overwrite or delete a snapshot, or stop or delete a VM, unless th
 - **Safe Chain** wraps `pip`, `npm`, `python3` and similar commands in the user's terminal, through one line in `~/.bashrc` and `~/.zshrc`. The script turns it on once, so if the user turns it off, it stays off. If it blocks a package, tell the user. Don't go around it.
 - **`sandbox`** uses `bwrap` to run something with only the current folder, and no internet unless it gets `--net`. The lab's own Python and Go tools aren't inside it. Never loosen what it hides to make an exploit run.
 - **Hadrian** needs the templates it tests with. They're in `~/tools/hadrian/templates`, and the `hadrian` command points at them.
+- **The AI hub** is `hub/lab_hub.py`, an MCP server that only uses Python's own library. `setup.sh --catalog` gives it the same tool list as the Apps menu, so a new tool in `menu_entries` reaches the hub by itself. Each engagement in `~/engagements` has its own `.mcp.json`, `CLAUDE.md` and `.claude/settings.json`, with a hook that checks every Bash command against `scope.txt`. It never changes the user's own Claude Code settings. Never loosen the scope check to make a tool run, and run `python3 -I hub/lab_hub.py --self-test` after changing it.
+- **Playbooks** are TOML files in `hub/playbooks`, run by the hub in the background. Every step is scope-checked when it starts, so keep targets in inputs or step outputs, never hidden in a script. Check each option against the installed tool's help before using it in one. Steps that send a lot of requests get `confirm = true`. `hub/progress.tsv` tells the hub how to read a tool's progress, for the time left.
 - **Sliver:** the `sliver-server` command opens its console. It isn't set up as a service, so nothing listens until the user starts it.
 - **Nothing runs by default.** Juice Shop, BloodHound CE and MobSF are downloaded but not started, and Docker waits until something uses it. The `juice-shop`, `bloodhound` and `mobsf` commands start them, and `firepwn` serves its page only while it's open. Never set a server or a container to start with the VM.
 - **The Apps menu:** entries call `lab-open` with only the tool's short name. Ubuntu's terminal launcher reads anything that starts with a dash as its own option, so never put a tool's options in a menu entry. Its look is a small GNOME extension in `theme/menu`. On a GNOME version it wasn't made for, it doesn't load and the plain menu shows.

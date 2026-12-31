@@ -1,0 +1,38 @@
+# A first look at a website and its subdomains. Copy it with "hacking-lab playbook copy web-triage" to change it.
+name = "web-triage"
+description = "A domain's subdomains, which ones are live and what they run, then a gentle nuclei scan"
+
+[inputs]
+domain = { required = true, description = "The domain, like example.com. It and its subdomains have to be in scope." }
+speed = { default = "gentle", choices = ["gentle", "normal"], description = "gentle is easy on the server, normal is faster" }
+
+[speeds.gentle]
+rate = 5
+threads = 5
+
+[speeds.normal]
+rate = 50
+threads = 25
+
+[[step]]
+id = "subdomains"
+about = "Subdomains from public sources. Nothing is sent to the site yet. Only the ones in scope are kept."
+run = '(subfinder -d {domain} -silent; echo {domain}) | sort -u | {in_scope}'
+
+[[step]]
+id = "live"
+needs = ["subdomains"]
+about = "Which of them answer on the web, with the status, title, web server and technology"
+run = 'httpx -l {out:subdomains} -silent -nc -sc -title -td -server -rl {rate} -t {threads}'
+
+[[step]]
+id = "urls"
+needs = ["live"]
+run = "cut -d ' ' -f1 {out:live} | sort -u"
+
+[[step]]
+id = "scan"
+needs = ["urls"]
+confirm = true
+about = "Known problems, from nuclei's templates. Intrusive, denial of service and fuzzing templates are left out."
+run = 'nuclei -l {out:urls} -nc -ni -rl {rate} -c {threads} -severity low,medium,high,critical -etags intrusive,dos,fuzz -stats -si 30'

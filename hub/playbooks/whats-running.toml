@@ -1,0 +1,26 @@
+# What's live across the whole scope, and what it runs. It only asks each web port once, so it's light.
+name = "whats-running"
+description = "Every host in scope.txt: which ones answer on the common web ports, and what they run. No scanning."
+
+[inputs]
+ports = { default = "80,443,8000,8080,8443", description = "The web ports to try" }
+speed = { default = "gentle", choices = ["gentle", "normal"] }
+
+[speeds.gentle]
+rate = 10
+threads = 10
+
+[speeds.normal]
+rate = 100
+threads = 50
+
+[[step]]
+id = "targets"
+about = "The names and addresses in scope.txt. A *.example.com line can't be listed, so use web-triage for those."
+run = '{scope_hosts}'
+
+[[step]]
+id = "live"
+needs = ["targets"]
+about = "Status, title, web server, technology, address and CDN of each one that answers"
+run = 'httpx -l {out:targets} -silent -nc -p {ports} -sc -title -td -server -ip -cdn -rl {rate} -t {threads}'

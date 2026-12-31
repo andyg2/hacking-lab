@@ -46,6 +46,7 @@ New to this? [This page](https://xen.world/academy/hacking-lab) shows you how to
 - [Cloud](#cloud)
 - [Reversing and mobile](#reversing-and-mobile)
 - [AI](#ai)
+  - [The AI hub](#the-ai-hub)
 - [Wordlists and payloads](#wordlists-and-payloads)
 - [References](#references)
 - [Places to practice](#places-to-practice)
@@ -118,7 +119,7 @@ You can add any of these packs to each one. A server skips the apps that need a 
 - **code** - [VS Code](https://code.visualstudio.com), for reading source code and writing your own tools.
 - **network** - [FreeRDP](https://www.freerdp.com) and [smbclient](https://www.samba.org) for Windows machines, [ProxyChains](https://github.com/rofl0r/proxychains-ng) to send any tool through a proxy, and [socat](http://www.dest-unreach.org/socat/) to connect and forward almost anything.
 - **terminal** - [fzf](https://github.com/junegunn/fzf) and [ripgrep](https://github.com/BurntSushi/ripgrep) for fast searching, [rlwrap](https://github.com/hanslub42/rlwrap) for history in basic shells, and [ExifTool](https://exiftool.org) for hidden details in files. It adds [zsh](https://www.zsh.org) too, which a fresh lab always has.
-- **ai** - [T3 Code](https://t3.codes), an app for AI agents like Claude Code and Codex, and the tools in the [AI](#ai) section.
+- **ai** - [T3 Code](https://t3.codes), an app for AI agents like Claude Code and Codex, the [AI hub](#the-ai-hub), and the tools in the [AI](#ai) section.
 
 ### With the script (recommended)
 
@@ -187,6 +188,8 @@ The setup adds a `hacking-lab` command to your VM. It works from any folder, so 
 | `hacking-lab status` | Shows the progress, then what worked and what failed. |
 | `hacking-lab look` | Sets the wallpaper and theme again. |
 | `hacking-lab default-look` | Goes back to your system's own wallpaper, theme, fastfetch logo and scrolling. |
+| `hacking-lab hub NAME` | Opens Claude Code in an engagement, with the [AI hub](#the-ai-hub). |
+| `hacking-lab playbook` | Lists the AI hub's [playbooks](#playbooks), and runs one with `run ENGAGEMENT NAME`. |
 
 Is your lab from before this command? Run `git pull && bash setup.sh` in the `hacking-lab` folder once, and you'll have it.
 
@@ -392,7 +395,7 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 
 ## AI
 
-The setup asks if you want AI in your lab. You can take everything here, only T3 Code, a few you pick, or nothing. Already set up without it? Run `hacking-lab add ai`, or name the ones you want, like `hacking-lab add t3code promptfoo`.
+The setup asks if you want AI in your lab. You can take everything here, only T3 Code, a few you pick, or nothing. Everything includes the [AI hub](#the-ai-hub). Already set up without it? Run `hacking-lab add ai`, or name the ones you want, like `hacking-lab add t3code promptfoo`.
 
 **[T3 Code](https://t3.codes) is one app for your AI agents.** It's free and [open source](https://github.com/pingdotgg/t3code), and it runs Claude Code, Codex and others with the account you already have. To get started:
 
@@ -405,6 +408,55 @@ The setup asks if you want AI in your lab. You can take everything here, only T3
    ```
 
 Your agent connects the ones you picked and walks you through any clicks in Burp or Ghidra. T3 Code sends its makers some usage data, like which models you use, but not your code or prompts. You can turn that off in Settings > General. Prefer another app, or your terminal? The add-ons work there too, and each link has the instructions.
+
+### The AI hub
+
+**Tell [Claude Code](https://code.claude.com/docs/en/overview) what you want to test, and it picks and runs the lab's tools for you.** It only reaches what you've said you may test. Add it with `hacking-lab add hub`, or pick it during the setup.
+
+```bash
+hacking-lab hub htb-cap        # or pick "AI Hub" in the Apps menu
+```
+
+That makes a folder for the engagement in `~/engagements/htb-cap`, and opens Claude Code in it. The first time, Claude Code signs you in with your own Claude account, and asks if you trust the folder. Say yes, so the hub's tools and its scope check turn on.
+
+- **`scope.txt` is what you may test.** Put one domain, address or range on each line, like `*.example.com` or `10.10.11.0/24`. The lab's tools can't reach anything else from that folder, whether Claude runs them through the hub or in its own terminal. Claude can read the file, but only you can change it. Your own machine is always allowed, for targets like Juice Shop.
+- **It knows the lab.** The hub gives Claude the list of tools in the Apps menu, and each tool's help from the version you have, so it uses the right options.
+- **It keeps a record.** Every command and its output goes in the folder, long scans run in `tmux` so you can watch them, and confirmed findings go in `findings.md` with their evidence.
+- **Sample prompts** are in each engagement's `prompts.md`. In Claude Code, type `!cat prompts.md` to see them, and add your own.
+- **It asks first** before anything risky, like changing data, sending a lot of traffic or running an exploit. Claude Code's own permission questions stay on as well.
+
+- **It shows how long jobs will take.** Long scans run in the background, and Claude sees how far along each one is and the time left, so it can tell you before you wait all night.
+
+#### Playbooks
+
+A playbook is a ready-made set of steps, like "find the subdomains, see which are live, then scan them". Ask Claude to use one, or start one yourself with `hacking-lab playbook run ENGAGEMENT NAME`. Steps run in order, or at the same time when they don't need each other, and each one is checked against the scope just before it starts. Steps that send a lot of requests wait for your OK.
+
+| Playbook | What it does |
+| --- | --- |
+| `web-triage` | A domain's subdomains, which are live and what they run, then a gentle nuclei scan |
+| `whats-running` | What answers on the common web ports across your whole scope, and what it runs. No scanning. |
+| `host-triage` | Open ports on a machine or range with Nmap, then the services and versions on just those ports |
+| `content-discovery` | Hidden files and folders on a site, with ffuf and a wordlist |
+| `code-review` | Bugs and leaked secrets in source code on your machine, with Semgrep, TruffleHog and Titus at once |
+
+```bash
+hacking-lab playbook                                            # list them, with their inputs
+hacking-lab playbook plan htb-cap host-triage target=10.10.11.5 # see the commands it would run
+hacking-lab playbook run htb-cap host-triage target=10.10.11.5  # run one yourself
+hacking-lab playbook status htb-cap                             # how it's going
+hacking-lab playbook copy web-triage                            # make your own version
+```
+
+Each playbook is a short [TOML](https://toml.io) file in [hub/playbooks](hub/playbooks). `copy` puts one in `~/.config/hacking-lab/playbooks`, where your version replaces the lab's. A `playbooks` folder in an engagement does the same for that engagement only. Each step has an `id` and a command to `run`, and can have:
+
+- `needs`, the steps it waits for. Steps that don't need each other run at the same time.
+- `confirm = true`, to wait for your OK first.
+- `{out:STEP}` in its command, for another step's output file, and `{in_scope}`, which keeps only the lines whose host is in scope.
+- Inputs in `[inputs]`, like `{domain}`, and settings for each speed in `[speeds.gentle]` and `[speeds.normal]`.
+
+The hub is a small [MCP server](https://modelcontextprotocol.io) in [hub](hub), written with only Python's own library. It doesn't change your Claude Code settings: everything it needs is in the engagement's own folder.
+
+### Add-ons
 
 - [Burp MCP Server](https://github.com/PortSwigger/mcp-server) - The official Burp extension that lets your AI agent read your Burp traffic and send requests. It asks you first. Works with the free Burp and most agents.
 - [Ghidra MCP](https://github.com/bethington/ghidra-mcp) - Lets your AI agent read a program in Ghidra and explain what it does. Get the release that matches your Ghidra version. Works with most agents.

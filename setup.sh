@@ -16,7 +16,7 @@
 #   code       VS Code
 #   network    FreeRDP, smbclient, ProxyChains, socat
 #   terminal   fzf, ripgrep, rlwrap, ExifTool, and zsh (a fresh lab always gets zsh)
-#   ai         T3 Code, an app for AI agents, and every AI tool in the README's AI section. Never part of "all".
+#   ai         T3 Code, an app for AI agents, the AI hub, and every AI tool in the README's AI section. Never part of "all".
 #
 #   bash setup.sh --with notes,network
 #   bash setup.sh --tools --with all
@@ -60,8 +60,8 @@ pick() {  # pick NAME,NAME...   adds packs or single tools to what's already pic
       code)     x="vscode" ;;
       network)  x="freerdp smbclient proxychains socat" ;;
       terminal) x="fzf ripgrep rlwrap exiftool zsh" ;;
-      ai)       x="t3code promptfoo burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits" ;;
-      t3code|promptfoo|burp-mcp|ghidra-mcp|fourfold|cloudflare-audit|trailofbits) x=${n,,} ;;
+      ai)       x="t3code hub promptfoo burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits" ;;
+      t3code|hub|promptfoo|burp-mcp|ghidra-mcp|fourfold|cloudflare-audit|trailofbits) x=${n,,} ;;
       obsidian|keepassxc|vscode|freerdp|smbclient|proxychains|socat|fzf|ripgrep|rlwrap|exiftool|zsh) x=${n,,} ;;
       *) echo "There's no pack called '$n'. The packs are notes, code, network, terminal, all and ai."; exit 1 ;;
     esac
@@ -684,6 +684,16 @@ fourfold() {   # audits are written inside this folder, so an update never throw
   if [ -d "$TOOLS/fourfold/.git" ]; then git -C "$TOOLS/fourfold" pull -q --ff-only; else git clone -q $GH/defuse/fourfold "$TOOLS/fourfold"; fi
 }
 h2spacex()  { mkdir -p "$TOOLS/h2spacex"; venv "$TOOLS/h2spacex/.venv"; "$TOOLS/h2spacex/.venv/bin/pip" install -q -U h2spacex; }
+claude_code() {   # with its makers' own installer, the way they say to. It keeps itself up to date after that.
+  command -v claude > /dev/null && return 0
+  curl -fsSL https://claude.ai/install.sh | bash
+  command -v claude > /dev/null || [ -x "$BIN/claude" ]
+}
+hub() {   # the AI hub: Claude Code, and the hub that gives it the lab's tools. It's in our copy of this repo.
+  claude_code
+  [ -e "$REPO/hub/lab_hub.py" ] || get_repo
+  python3 -I "$REPO/hub/lab_hub.py" --self-test
+}
 krbrelayx() {   # it listens on the ports Windows logs in to, and those need sudo
   local d=$TOOLS/krbrelayx t; venv_tool krbrelayx dirkjanm/krbrelayx krbrelayx.py impacket ldap3 ldap3-ad-auth dnspython
   launcher krbrelayx "case \"\$1\" in ''|-h|--help) s= ;; *) s=sudo ;; esac
@@ -862,6 +872,7 @@ E
     bg lse           lse
     bg frida-scripts clone $GH/httptoolkit/frida-interception-and-unpinning "$TOOLS/frida-interception-and-unpinning"
     want ghidra-mcp && bg ghidra-mcp ghidra_mcp
+    want hub && bg hub hub
     want fourfold && bg fourfold fourfold
     want cloudflare-audit && bg cloudflare-audit clone $GH/cloudflare/security-audit-skill "$TOOLS/security-audit-skill"
     bg evil-winrm    gem_tool evil-winrm
@@ -1022,6 +1033,7 @@ E
   want smbclient   && echo "Internal Networks|smbclient|help smbclient --help|Browses Windows file shares."
   want proxychains && echo "Internal Networks|ProxyChains|help proxychains4 -h|Sends any tool through a proxy or a machine you've compromised."
   want socat       && echo "Internal Networks|socat|help socat -h|Connects and forwards almost anything."
+  want hub         && echo "AI|AI Hub|run hacking-lab hub|Tell Claude Code what you want to test. It picks and runs the lab's tools, inside your scope."
   want promptfoo   && echo "AI|promptfoo|help promptfoo --help|Tests chatbots and AI agents for prompt injection and data leaks."
   want fzf         && echo "Utilities|fzf|help fzf --help|Searches your history and files as you type."
   want ripgrep     && echo "Utilities|ripgrep|help rg --help|Searches huge folders fast."
@@ -1042,7 +1054,7 @@ own_copy() {     # keeps a copy of this repo, so the hacking-lab command works w
   local from=${SELF%/*} f; [ "$from" != "$REPO" ] || return 0
   if whole "$from"; then
     rm -rf "$REPO"; mkdir -p "$REPO"
-    for f in setup.sh AGENTS.md README.md LICENSE NOTICE licenses theme wallpapers; do [ ! -e "$from/$f" ] || cp -R "$from/$f" "$REPO/"; done
+    for f in setup.sh AGENTS.md README.md LICENSE NOTICE licenses theme wallpapers hub; do [ ! -e "$from/$f" ] || cp -R "$from/$f" "$REPO/"; done
   else get_repo; cp "$SELF" "$REPO/setup.sh"; fi      # only the script is here, so the rest gets downloaded
 }
 theme_files() {  # sets THEME to a folder with theme/ and wallpapers/: this repo if it's here, else our copy of it
@@ -1072,6 +1084,20 @@ lab() {          # the hacking-lab command
       sed -n '/^## Adding AI add-ons/,/^## Changing/{/^## Changing/!p;}' "$REPO/AGENTS.md"
       echo "# From README.md"; echo; sed -n '/^## AI$/,/^## Wordlists/{/^## Wordlists/!p;}' "$REPO/README.md"
       echo "# LAB.md"; echo; cat "$LAB" 2>/dev/null || echo "The setup hasn't finished yet." ;;
+    hub)   # the AI hub: an engagement folder with its own scope, and Claude Code in it
+      local name=${1:-} dir
+      [ -e "$REPO/hub/lab_hub.py" ] || { echo "The AI hub isn't installed. Add it with: hacking-lab add hub"; exit 1; }
+      [ -n "$name" ] || { read -rp "Engagement name [practice]: " name; name=${name:-practice}; }
+      dir=$(python3 -I "$REPO/hub/lab_hub.py" --new "$name") || exit 1
+      cd "$dir" || exit 1
+      command -v claude > /dev/null || export PATH="$HOME/.local/bin:$PATH"
+      command -v claude > /dev/null || { echo "Claude Code isn't installed. Add it with: hacking-lab add hub"; exit 1; }
+      python3 -I "$REPO/hub/lab_hub.py" --intro "$dir"
+      exec claude ;;
+    playbook|playbooks)   # ready-made sets of steps for the AI hub: list, copy, run or status
+      [ -e "$REPO/hub/lab_hub.py" ] || { echo "The AI hub isn't installed. Add it with: hacking-lab add hub"; exit 1; }
+      export PATH="$BIN:$HOME/go/bin:$PATH"
+      exec python3 -I "$REPO/hub/lab_hub.py" --playbook "$@" ;;
     help|-h|--help) lab_help ;;
     *) echo "There's no '$cmd'."; echo; lab_help; exit 1 ;;
   esac
@@ -1085,6 +1111,8 @@ hacking-lab status        What worked and what failed
 hacking-lab look          Set the wallpaper and theme again
 hacking-lab default-look  Go back to your system's own wallpaper and theme
 hacking-lab guide         Instructions for your AI agent, to connect your AI add-ons
+hacking-lab hub NAME      Open Claude Code in an engagement, where it picks and runs the lab's tools inside your scope
+hacking-lab playbook      List the AI hub's playbooks. Also: plan, run ENGAGEMENT NAME key=value, status ENGAGEMENT, copy NAME
 E
 }
 
@@ -1263,6 +1291,8 @@ org.gnome.desktop.interface accent-color 'purple'
 org.gnome.desktop.interface gtk-theme 'Yaru-purple-dark'
 org.gnome.desktop.interface icon-theme 'Yaru-purple-dark'
 org.gnome.desktop.peripherals.mouse natural-scroll true
+org.gnome.desktop.session idle-delay uint32 0
+org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
 org.gnome.shell.extensions.dash-to-dock dock-position 'BOTTOM'
 org.gnome.shell.extensions.dash-to-dock extend-height false
 org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 32
@@ -1445,6 +1475,13 @@ check_tools() {  # opens every command line tool's help, to be sure it really st
     if /usr/local/bin/hacking-lab help 2>&1 | grep -q 'hacking-lab upgrade'
     then echo "OK check: hacking-lab" >> "$STATE/status"; else echo "FAILED check: hacking-lab doesn't start" >> "$STATE/status"; fi
   fi
+  # that the AI hub's scope rules work, and Claude Code starts
+  if want hub; then
+    if python3 -I "$REPO/hub/lab_hub.py" --self-test > /dev/null 2>&1; then echo "OK check: AI hub" >> "$STATE/status"
+    else echo "FAILED check: the AI hub's scope rules" >> "$STATE/status"; fi
+    if timeout 60 claude --version < /dev/null > /dev/null 2>&1; then echo "OK check: Claude Code" >> "$STATE/status"
+    else echo "FAILED check: Claude Code doesn't start" >> "$STATE/status"; fi
+  fi
   # that the sandbox really hides the home folder and the internet
   dir=$TOOLS/.sandbox-check; mkdir -p "$dir"
   out=$(cd "$dir" && "$BIN/sandbox" bash -c 'ls -A ~; tail -n +3 /proc/net/dev | grep -v lo:; echo done' 2>&1); rmdir "$dir"
@@ -1481,8 +1518,13 @@ login_note() {   # GNOME only loads a new top bar menu at login, so say it on th
 }
 ai_report() {   # what's left to do for the AI tools, since only the user can sign in to their agent
   local n t=; for n in burp-mcp ghidra-mcp fourfold cloudflare-audit trailofbits; do ! want $n || t="$t $n"; done
-  want t3code || [ -n "$t" ] || return 0
+  want t3code || want hub || [ -n "$t" ] || return 0
   echo; echo "## AI"; echo
+  if want hub; then
+    echo "- The AI hub: run \`hacking-lab hub\` and a name for the engagement, like \`hacking-lab hub htb-cap\`. It makes \`~/engagements/NAME\` and opens Claude Code there."
+    echo "- Put what you may test in that folder's \`scope.txt\`. The lab's tools can't reach anything else from there, and Claude can't change the file."
+    echo "- Claude Code signs in the first time it opens, with your Claude account. Every command, its output and the findings are saved in the engagement's folder."
+  fi
   if want t3code; then
     echo "- T3 Code is $([ "$MODE" = tools ] && echo "with your other apps" || echo "in the Apps menu"), or type \`t3code\`. Its welcome page installs Claude Code, Codex or another agent, and signs you in."
     echo "- It starts on Full access, where the agent runs commands without asking. Pick Supervised under Settings > Threads > Permissions to approve each one."
@@ -1570,10 +1612,10 @@ GROUPS = [
      "peass-winPEASx64.exe peass-winPEASx86.exe peass-winPEAS.bat"),
     ("Apps and phones", "ghidra:55 ghidra-native:33 jadx:9 pwndbg:7 frida-tools:5 frida-scripts objection:5 hermes-dec blutter mobsf:60"),
     ("Crypto", "foundry:10 slither-analyzer:11 heimdall:110 defihacklabs:3"),
-    ("AI", "t3code:40 node:6 promptfoo:45 ghidra-mcp:8 fourfold cloudflare-audit"),
+    ("AI", "t3code:40 hub:20 node:6 promptfoo:45 ghidra-mcp:8 fourfold cloudflare-audit"),
     ("Notes and lists", "obsidian:10 vscode:15 cyberchef seclists:50 payloadsallthethings assetnote:17"),
 ]
-PICKED = {"node": "promptfoo cloudflare-audit"} | {n: n for n in "obsidian vscode t3code promptfoo ghidra-mcp fourfold cloudflare-audit".split()}    # only if asked for
+PICKED = {"node": "promptfoo cloudflare-audit"} | {n: n for n in "obsidian vscode t3code hub promptfoo ghidra-mcp fourfold cloudflare-audit".split()}    # only if asked for
 STEPS, TITLE = {}, {}
 for title, names in GROUPS:
     for n in names.split():
@@ -1657,6 +1699,7 @@ APPS = [("obsidian", "Obsidian", "Notes for targets, boxes and reports"), ("keep
         ("ripgrep", "ripgrep", "Searches huge folders fast"), ("rlwrap", "rlwrap", "Adds arrow keys and history to a basic shell"),
         ("exiftool", "ExifTool", "Reads hidden details in photos and documents"), ("zsh", "zsh", "A nicer terminal, with suggestions as you type")]
 AI = [("t3code", "T3 Code", "An app for AI agents, like Claude Code and Codex"),
+      ("hub", "AI Hub", "Claude Code picks and runs the lab's tools, inside your scope"),
       ("burp-mcp", "Burp MCP", "Lets your agent work with your Burp traffic"), ("ghidra-mcp", "Ghidra MCP", "Lets your agent read programs in Ghidra"),
       ("trailofbits", "Trail of Bits", "Security review skills for Claude Code and Codex"), ("cloudflare-audit", "Cloudflare", "A skill that turns your agent into a code auditor"),
       ("fourfold", "fourfold", "Checks code against one rule you set, with Claude Code"), ("promptfoo", "promptfoo", "Tests chatbots and agents for prompt injection")]
@@ -1818,6 +1861,7 @@ def finish():
     print("\n  " + text("Log out and back in, and your tools are in the Apps menu in the top bar." if FRESH else "Log out and back in, and the tools are ready to use." if SERVER else "Open a new terminal, and the tools are ready to use.", WHITE))
     more = {"burp-mcp", "ghidra-mcp", "fourfold", "cloudflare-audit", "trailofbits"} & set(PICKS)
     if "t3code" in PICKS: print("  " + text("Open T3 Code to sign in to your AI agent.", WHITE))
+    if "hub" in PICKS: print("  " + text("Start the AI hub with: ", WHITE) + text("hacking-lab hub", SOFT))
     if more: print("  " + text("To finish your AI add-ons, paste this into your agent:", WHITE) + "\n    " + text('Run "hacking-lab guide", then finish my AI add-ons.', SOFT))
     print("  " + text("To update everything later: ", WHITE) + text("hacking-lab upgrade", SOFT))
     print()
@@ -1896,6 +1940,7 @@ case ${1:-} in
   --big)    big_part ;;
   --user)   check_machine; user_part ;;
   --menu)   build_menu ;;
+  --catalog) menu_entries ;;      # the lab's tools, for the AI hub. It's the same list as the Apps menu.
   --lab)    shift; lab "$@" ;;
   --look)   mkdir -p "$STATE"; look force; fastfetch_logo force ;;
   --default-look|--ubuntu-look) look reset; fastfetch_logo reset ;;

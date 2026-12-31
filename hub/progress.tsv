@@ -1,0 +1,9 @@
+# How the hub reads a tool's progress, for job_status. One per line: tool|a Python regex.
+# The regex has (?P<pct>...) for a percentage, or (?P<done>...) and (?P<total>...). The last match in the output counts.
+# Add your own in ~/.config/hacking-lab/progress.tsv
+nuclei|Requests: (?P<done>\d+)/(?P<total>\d+)
+ffuf|Progress: \[(?P<done>\d+)/(?P<total>\d+)\]
+nmap|About (?P<pct>[\d.]+)% done
+hashcat|Progress\.+: (?P<done>\d+)/(?P<total>\d+)
+john|\d+g \d+:\d\d:\d\d:\d\d (?P<pct>[\d.]+)%
+dirsearch|(?P<pct>\d+(?:\.\d+)?)%\s+(?P<done>\d+)/(?P<total>\d+)
