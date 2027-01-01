@@ -514,7 +514,7 @@ A playbook is a ready-made set of steps, like "find the subdomains, see which ar
 | --- | --- |
 | `web-triage` | A domain's subdomains, which are live and what they run, then a gentle nuclei scan |
 | `whats-running` | What answers on the common web ports across your whole scope, and what it runs. No scanning. |
-| `host-triage` | Open ports on a machine or range with Nmap, then the services and versions on just those ports |
+| `host-triage` | Open ports on a machine or range with Nmap, what runs on each one with Nerva, then Nmap's versions and scripts on just those ports |
 | `content-discovery` | Hidden files and folders on a site, with ffuf and a wordlist |
 | `code-review` | Bugs and leaked secrets in source code on your machine, with Semgrep, TruffleHog and Titus at once |
 
@@ -569,11 +569,11 @@ hacking-lab playbook copy web-triage    # make your own version
 
 #### Make your own playbooks
 
-Each playbook is a short [TOML](https://toml.io) file in [hub/playbooks](hub/playbooks). `hacking-lab playbook copy` puts one in `~/.config/hacking-lab/playbooks`, where your version replaces the lab's. A `playbooks` folder in an engagement does the same for that engagement only. This is the whole of `host-triage`:
+Each playbook is a short [TOML](https://toml.io) file in [hub/playbooks](hub/playbooks). `hacking-lab playbook copy` puts one in `~/.config/hacking-lab/playbooks`, where your version replaces the lab's. A `playbooks` folder in an engagement does the same for that engagement only. This is `host-triage`, without the descriptions of each step:
 
 ```toml
 name = "host-triage"
-description = "Open TCP ports on a host or range, then the services and versions on just those ports"
+description = "Open TCP ports on a host or range, what runs on each one with Nerva, then Nmap's versions and scripts on just those ports"
 
 [inputs]
 target = { required = true, description = "An IP address, a range like 10.10.11.0/24, or a host name." }
@@ -582,9 +582,13 @@ speed = { default = "gentle", choices = ["gentle", "normal"] }
 
 [speeds.gentle]
 timing = 3
+rate = 10
+workers = 10
 
 [speeds.normal]
 timing = 4
+rate = 50
+workers = 50
 
 [[step]]
 id = "ports"
@@ -596,11 +600,23 @@ needs = ["ports"]
 run = "grep -oE '[0-9]+/open' {dir}/ports.gnmap | cut -d/ -f1 | sort -un | paste -sd, -"
 
 [[step]]
+id = "targets"
+needs = ["ports"]
+run = '''awk -F'\t' '/Ports:/ { split($1, h, " "); sub(/^Ports: /, "", $2); n = split($2, p, ", "); for (i = 1; i <= n; i++) { split(p[i], f, "/"); if (f[2] == "open" && f[3] == "tcp") print h[2] ":" f[1] } }' {dir}/ports.gnmap | sort -u | {in_scope}'''
+
+[[step]]
+id = "fingerprint"
+needs = ["targets"]
+run = 'nerva -l {out:targets} -R {rate} -W {workers}'
+
+[[step]]
 id = "services"
 needs = ["open"]
 confirm = true
 run = 'nmap -Pn -T{timing} -sV -sC -p "$(cat {out:open})" --stats-every 30s -oN {dir}/services.nmap {target}'
 ```
+
+`targets` and `open` both need only `ports`, so they run at the same time. Nerva starts as soon as `targets` is done, while `services` waits for your OK. `{in_scope}` drops any host that isn't in scope before Nerva sees it.
 
 - `needs` lists the steps a step waits for. Steps that don't need each other run at the same time.
 - `confirm = true` waits for your OK first.

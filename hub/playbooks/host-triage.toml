@@ -1,6 +1,6 @@
-# The usual first steps against a machine: which ports are open, then what runs on them.
+# The usual first steps against a machine: which ports are open, what runs on them, then a closer look.
 name = "host-triage"
-description = "Open TCP ports on a host or range, then the services and versions on just those ports"
+description = "Open TCP ports on a host or range, what runs on each one with Nerva, then Nmap's versions and scripts on just those ports"
 
 [inputs]
 target = { required = true, description = "An IP address, a range like 10.10.11.0/24, or a host name. It has to be in scope." }
@@ -9,9 +9,13 @@ speed = { default = "gentle", choices = ["gentle", "normal"] }
 
 [speeds.gentle]
 timing = 3
+rate = 10
+workers = 10
 
 [speeds.normal]
 timing = 4
+rate = 50
+workers = 50
 
 [[step]]
 id = "ports"
@@ -23,6 +27,18 @@ id = "open"
 needs = ["ports"]
 about = "The open ports, as one list"
 run = "grep -oE '[0-9]+/open' {dir}/ports.gnmap | cut -d/ -f1 | sort -un | paste -sd, -"
+
+[[step]]
+id = "targets"
+needs = ["ports"]
+about = "Each open port as host:port, for Nerva. Only the hosts in scope are kept."
+run = '''awk -F'\t' '/Ports:/ { split($1, h, " "); sub(/^Ports: /, "", $2); n = split($2, p, ", "); for (i = 1; i <= n; i++) { split(p[i], f, "/"); if (f[2] == "open" && f[3] == "tcp") print h[2] ":" f[1] } }' {dir}/ports.gnmap | sort -u | {in_scope}'''
+
+[[step]]
+id = "fingerprint"
+needs = ["targets"]
+about = "What runs on each open port, from over 170 kinds of service. It's quick, and only talks to the ports that are open."
+run = 'nerva -l {out:targets} -R {rate} -W {workers}'
 
 [[step]]
 id = "services"
