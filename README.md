@@ -340,6 +340,7 @@ Each of these goes deep on one kind of bug. The labels are from the [OWASP Top 1
 ### Scanning and exploits
 
 - [Nmap](https://nmap.org) - Finds open ports and what's running on them.
+- [Nerva](https://github.com/praetorian-inc/nerva) - Works out what's running on open ports, for over 170 kinds of service, fast. Give it the ports Nmap found open.
 - [Wireshark](https://www.wireshark.org) - Shows the traffic on your network, packet by packet.
 - [searchsploit](https://www.exploit-db.com/searchsploit) - Searches Exploit-DB from your terminal.
 - [Metasploit](https://github.com/rapid7/metasploit-framework) - Exploits, payloads and listeners. On the OSCP, you can use its modules on one target only.

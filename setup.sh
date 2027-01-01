@@ -808,6 +808,7 @@ user_part() {
     bg sliver       release sliver BishopFox/sliver "^sliver-server_linux-$GOARCH$" raw "$BIN/sliver-server"
     for t in httpx katana; do bg $t release $t projectdiscovery/$t "^${t}_[0-9.]+_linux_$GOARCH\.zip$" bins $t; done
     bg ffuf         release ffuf ffuf/ffuf "^ffuf_[0-9.]+_linux_$GOARCH\.tar\.gz$" bins ffuf
+    bg nerva        release nerva praetorian-inc/nerva "^nerva_[0-9.]+_linux_$GOARCH\.tar\.gz$" bins nerva
     bg subjack      release subjack haccer/subjack "^subjack-linux-$GOARCH$" raw "$BIN/subjack"
     bg pphack       release pphack edoardottt/pphack "^pphack_[0-9.]+_linux_$GOARCH\.zip$" bins pphack
     bg sj           release sj BishopFox/sj "^sj_Linux_$UARCH\.tar\.gz$" bins sj
@@ -948,6 +949,7 @@ Recon|httpx|help httpx -h|Checks which hosts are live and what they run.
 Recon|katana|help katana -h|Crawls a site to map its pages and endpoints.
 Recon|hakoriginfinder|help hakoriginfinder -h|Finds the real server behind a WAF or proxy, from a list of IP addresses.
 Recon|Nmap|help nmap --help|Finds open ports and what's running on them.
+Recon|Nerva|help nerva -h|Works out what's running on open ports, for over 170 kinds of service, fast.
 Recon|subjack|help subjack -h|Finds subdomains that can be taken over.
 Web|Burp Suite|app ~/BurpSuite/BurpSuite|Reads, changes and replays web requests. Learn this one first.
 Web|dirsearch|help dirsearch -h|Finds hidden files and folders.
@@ -1601,7 +1603,7 @@ GROUPS = [
     ("System", "system-packages:120 docker:30 sandbox-rule burp-browser own-copy shell-path pip go:8"),
     ("Your desktop", "look homepage fastfetch menu-first-pass menu firefox-home remove-bloat:15 zsh"),
     ("Protection", "sandbox safe-chain:20 safe-chain-on"),
-    ("Recon", "subfinder:35 httpx:4 katana:4 interactsh:15 nuclei:110 nuclei-templates:9 hakoriginfinder surf:20 chromium:20"),
+    ("Recon", "subfinder:35 httpx:4 katana:4 interactsh:15 nuclei:110 nuclei-templates:9 hakoriginfinder surf:20 nerva chromium:20"),
     ("Web and APIs", "burp:50 ffuf dirsearch:9 sqlmap ssrfmap:7 badsecrets:18 recollapse reset-tolkien:15 malicious-pdf phpggc ysoserial:20 "
      "pphack h2spacex:7 schemathesis:9 clairvoyance sj java8 vespasian:18 hadrian:8 aura-inspector firepwn:17 wpscan:27 juice-shop:20"),
     ("Code and secrets", "trufflehog:8 git-dumper:8 gato-x:10 supplyshark:8 jsluice:12 titus:3 semgrep:20 semgrep-rules sourcemapper subjack"),
